@@ -44,6 +44,22 @@ namespace net = jhetz::ldap::net;
 
 
 inline const ldap::testing::read_options as_server{};
+
+// The next request, decoded with new_delete_resource() as the default
+// resource: a test may replace the default one to watch the client's
+// allocations (passwords wiped, nothing leaked), not the server's.
+inline auto read_client_request(net::transport &t, net::read_buffer &buf) -> capy::task<ldap::result<ldap::message>>
+{
+	auto size = co_await net::read_frame(t, buf, as_server.max_message_size);
+	if (!size) {
+		co_return std::unexpected(std::move(size.error()));
+	}
+	auto *previous = std::pmr::set_default_resource(std::pmr::new_delete_resource());
+	auto m = ldap::testing::decode(buf.data().first(*size), as_server.decode);
+	std::pmr::set_default_resource(previous);
+	buf.consume(*size);
+	co_return m;
+}
 inline constexpr std::string_view admin = "cn=admin,dc=example,dc=org";
 inline constexpr std::string_view people = "ou=people,dc=example,dc=org";
 
@@ -141,10 +157,10 @@ struct server_log
 
 inline auto serve_script(net::transport t, std::vector<step> script, server_log &log) -> capy::task<void>
 {
-	net::read_buffer buf;
+	net::read_buffer buf{ std::pmr::new_delete_resource() };// requests may carry passwords
 	for (auto &st : script) {
 		if (st.expect_close) {
-			auto r = co_await ldap::testing::read_message(t, buf, as_server);
+			auto r = co_await read_client_request(t, buf);
 			if (r) {
 				log.received.push_back(std::move(*r));
 				log.error = "expected the client to hang up, got another request";
@@ -154,7 +170,7 @@ inline auto serve_script(net::transport t, std::vector<step> script, server_log 
 			co_return;
 		}
 		if (st.read_request) {
-			auto r = co_await ldap::testing::read_message(t, buf, as_server);
+			auto r = co_await read_client_request(t, buf);
 			if (!r) {
 				log.error = "server read: " + std::string(r.error().message());
 				co_return;
@@ -238,9 +254,8 @@ struct mock_ldap : scripted_server<mock_ldap>
 	server_log log{};
 	outcome<void> server{};
 
-	explicit mock_ldap(const ldap::connection_options &options = {},
-	  std::pmr::memory_resource *mr = std::pmr::get_default_resource())
-	  : conn(ioc, net::transport::wrap(socket_ref{ &sockets.client }, "mock"), options, mr)
+	explicit mock_ldap(const ldap::connection_options &options = {})
+	  : conn(ioc, net::transport::wrap(socket_ref{ &sockets.client }, "mock"), options)
 	{
 		log.hang_up = [this] { sockets.server.close(); };
 	}

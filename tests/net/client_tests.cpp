@@ -793,13 +793,12 @@ namespace {
 
 // A client with one pooled idle connection, made through io_context::run(),
 // which leaves the context stopped; the peer is `listener`'s backlog.
-auto pool_after_run(corosio::io_context &ioc, const corosio::tcp_acceptor &listener, std::pmr::memory_resource *mr)
-  -> std::optional<ldap::client>
+auto pool_after_run(corosio::io_context &ioc, const corosio::tcp_acceptor &listener) -> std::optional<ldap::client>
 {
 	auto u = ldap::url::parse("ldap://127.0.0.1:" + std::to_string(listener.local_endpoint().port()));
 	REQUIRE(u.has_value());
 	std::optional<ldap::client> pool;
-	pool.emplace(ioc, ldap::client_options{ .servers = { *u } }, mr);
+	pool.emplace(ioc, ldap::client_options{ .servers = { *u } });
 	outcome<ldap::result<ldap::lease>> a;
 	spawn(ioc, pool->acquire(), a);
 	ioc.run();// no restart()
@@ -814,9 +813,10 @@ TEST_CASE("client: destroyed after io_context::run() returned", "[net][client][c
 {
 	// It closes its idle connection; nothing is posted.
 	counting_resource mr;
+	const scoped_default_resource scope(&mr);// the connections' state
 	corosio::io_context ioc;
 	const corosio::tcp_acceptor listener(ioc, corosio::endpoint(corosio::ipv4_address::loopback(), 0), 8);
-	auto pool = pool_after_run(ioc, listener, &mr);
+	auto pool = pool_after_run(ioc, listener);
 	REQUIRE(pool->connection_count() == 1);
 	pool.reset();
 	CHECK(mr.outstanding_count() == 0);// freed now, not by a task
@@ -829,10 +829,11 @@ TEST_CASE("client: an unbind posted to an io_context that never runs again", "[n
 	// restart()ed, so the unbind is posted; destroying the io_context
 	// destroys the task, its connection and its socket.
 	counting_resource mr;
+	const scoped_default_resource scope(&mr);// the connections' state
 	{
 		corosio::io_context ioc;
 		const corosio::tcp_acceptor listener(ioc, corosio::endpoint(corosio::ipv4_address::loopback(), 0), 8);
-		auto pool = pool_after_run(ioc, listener, &mr);
+		auto pool = pool_after_run(ioc, listener);
 		REQUIRE(pool->connection_count() == 1);
 		ioc.restart();
 		pool.reset();
@@ -2943,10 +2944,8 @@ auto open_small(corosio::io_context &ioc,
 void connect_small(const ldap::client &pool, const script_server &server, std::size_t *send_buffer)
 {
 	ldap::detail::test_access::set_connector(pool,
-	  [to = server.endpoint(), send_buffer](corosio::io_context &ioc,
-		const ldap::url &u,
-		ldap::connection_options options,
-		std::pmr::memory_resource * /*mr*/) {
+	  [to = server.endpoint(), send_buffer](
+		corosio::io_context &ioc, const ldap::url &u, ldap::connection_options options) {
 		  return open_small(ioc, to, std::string(u.to_string()), std::move(options), send_buffer);
 	  });
 }
@@ -3083,7 +3082,7 @@ TEST_CASE("client: when write forwarders do not retry", "[net][client][write][re
 		auto r = finish(f.ioc, f.pool->modify({ .object = jdoe_dn() }));
 		REQUIRE_FALSE(r.has_value());
 		CHECK(r.error().code == ldap::errc::referral);
-		CHECK(r.error().referrals == ldap::string_list{ uri });
+		CHECK(r.error().referrals == std::vector<std::string>{ std::string(uri) });
 		CHECK(b.accepted() == 0);
 		CHECK(a.accepted() == 1);
 		CHECK(f.obs.events == std::vector<std::string>{ "connect " + text(a.url()) + " ok" });

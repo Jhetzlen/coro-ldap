@@ -311,7 +311,10 @@ TEST_CASE("sasl layer: a big buffer read in small pieces grows the read buffer o
 	auto [a, b] = capy::test::make_stream_pair();
 	constexpr std::size_t segment = 1448;
 	a.set_max_read_size(segment);
-	auto client = net::transport::wrap(std::move(a), "client", &counting);
+	auto client = [&] {
+		const ldap::test::scoped_default_resource scope(&counting);
+		return net::transport::wrap(std::move(a), "client");
+	}();
 	net::read_buffer buf;
 	REQUIRE(net::detail::install_security_layer(client, buf, std::make_unique<xor_layer>()).has_value());
 	const std::string plaintext(std::size_t{ 64 } * 1024, 'p');

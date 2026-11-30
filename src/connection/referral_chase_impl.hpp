@@ -97,7 +97,6 @@ using referral_chooser = std::function<std::optional<referral_identity>(const ur
 [[nodiscard]] auto make_policy_connector(boost::corosio::io_context &ioc,
   bool origin_protected,
   connection_options options,
-  referral_chooser choose,
-  std::pmr::memory_resource *mr) -> referral_connector;
+  referral_chooser choose) -> referral_connector;
 
 }// namespace jhetz::ldap::detail

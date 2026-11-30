@@ -8,8 +8,10 @@
 #include <unicode/utf8.h>
 #include <unicode/utypes.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <span>
 #include <string>
@@ -28,44 +30,44 @@ inline auto is_invalid_utf8(UErrorCode status) noexcept -> bool
 	return status == U_INVALID_CHAR_FOUND || status == U_ILLEGAL_CHAR_FOUND;
 }
 
-// The conversions below write into an empty `out`, resized once.
+// The conversions below write into an empty `out`: the transcodings in one
+// ICU pass into a buffer of their bound, then shrunk (no preflight);
+// stringprep, whose output has no useful bound, preflights.
 // Precondition: the input and output sizes fit in int32_t.
 
-// UTF-8 to UTF-16.
+// UTF-8 to UTF-16: at most one UTF-16 unit per UTF-8 byte. On failure,
+// `out` is empty (its capacity may hold a partial conversion: wipe it if
+// the input is secret).
 inline auto to_utf16(std::string_view in, std::vector<UChar> &out) -> UErrorCode
 {
 	const auto length = static_cast<int32_t>(in.size());
 	UErrorCode status = U_ZERO_ERROR;
 	int32_t n = 0;
-	// NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): sized by length, no terminator read
-	u_strFromUTF8(nullptr, 0, &n, in.data(), length, &status);
-	if (status != U_BUFFER_OVERFLOW_ERROR && icu_failed(status)) {
-		return status;
-	}
-	out.resize(static_cast<std::size_t>(n));
-	status = U_ZERO_ERROR;
-	if (n > 0) {
+	out.resize(in.size());
+	if (length > 0) {
 		// NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): sized by length, no terminator read
-		u_strFromUTF8(out.data(), n, &n, in.data(), length, &status);
+		u_strFromUTF8(out.data(), length, &n, in.data(), length, &status);
 	}
+	out.resize(icu_failed(status) ? 0 : static_cast<std::size_t>(n));
 	return status;
 }
 
-// UTF-16 to UTF-8.
+// UTF-16 to UTF-8: at most 3 bytes per UTF-16 unit (4 for a surrogate
+// pair). On failure, `out` is empty, as to_utf16().
 inline auto to_utf8(std::span<const UChar> in, std::string &out) -> UErrorCode
 {
 	const auto length = static_cast<int32_t>(in.size());
+	constexpr std::size_t max_bytes_per_unit = 3;
+	const std::size_t bound =
+	  std::min(in.size() * max_bytes_per_unit, static_cast<std::size_t>(std::numeric_limits<int32_t>::max()));
 	UErrorCode status = U_ZERO_ERROR;
-	int32_t n = 0;
-	u_strToUTF8(nullptr, 0, &n, in.data(), length, &status);
-	if (status != U_BUFFER_OVERFLOW_ERROR && icu_failed(status)) {
-		return status;
-	}
-	out.resize(static_cast<std::size_t>(n));
-	status = U_ZERO_ERROR;
-	if (n > 0) {
-		u_strToUTF8(out.data(), n, &n, in.data(), length, &status);
-	}
+	out.resize_and_overwrite(bound, [&](char *dest, std::size_t capacity) noexcept -> std::size_t {
+		int32_t n = 0;
+		if (length > 0) {
+			u_strToUTF8(dest, static_cast<int32_t>(capacity), &n, in.data(), length, &status);
+		}
+		return icu_failed(status) ? 0 : static_cast<std::size_t>(n);
+	});
 	return status;
 }
 

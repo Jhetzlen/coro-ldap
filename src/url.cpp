@@ -862,16 +862,4 @@ auto url::to_string(std::pmr::memory_resource *mr) const -> std::pmr::string
 	return out;
 }
 
-auto url::parse_list(const std::pmr::vector<std::pmr::string> &uris, std::pmr::memory_resource *mr)
-  -> std::pmr::vector<url>
-{
-	std::pmr::vector<url> out(mr);
-	for (const auto &u : uris) {
-		if (auto parsed = parse(u, mr)) {
-			out.push_back(std::move(*parsed));
-		}
-	}
-	return out;
-}
-
 }// namespace jhetz::ldap

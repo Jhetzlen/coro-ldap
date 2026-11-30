@@ -8,7 +8,9 @@
 #include "search.hpp"
 
 #include <boost/capy/cond.hpp>
+#include <boost/capy/error.hpp>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -34,12 +36,16 @@ using detail::search_message;
 
 struct paged_search::state
 {
+	state(core_ref c, search_params p, std::int32_t size, std::size_t max, std::pmr::memory_resource *m)
+	  : conn(std::move(c)), params(std::move(p)), page_size(size), max_pages(max), mr(m)
+	{}
+
 	// The connection's shared state, where the pages are requested.
 	core_ref conn;
 	search_params params;
-	std::int32_t page_size;
-	std::size_t max_pages;
-	std::pmr::memory_resource *mr;
+	std::int32_t page_size = 0;
+	std::size_t max_pages = 0;
+	std::pmr::memory_resource *mr = nullptr;
 	ldap::search_stream current{};
 	std::size_t pages = 0;
 	bool in_next = false;
@@ -53,6 +59,11 @@ struct paged_search::state
 	// ldap::client's lease on the connection, released after the paged
 	// results release is sent.
 	std::shared_ptr<void> owner{};
+	// The paged_search handle and every next() task made from it (paged_ref):
+	// the last one to go stops the search and frees the state.
+	std::atomic<std::size_t> refs = 1;
+	// The paged_search was destroyed: next() fails, no further page is asked for.
+	bool destroyed = false;
 
 	void set_page_control(std::int32_t size, std::string page_cookie)
 	{
@@ -165,8 +176,7 @@ namespace {
 			co_return std::unexpected(std::move(*bad));
 		}
 		std::pmr::polymorphic_allocator<> alloc(self->mr());
-		auto *st = alloc.new_object<paged_search::state>(paged_search::state{
-		  .conn = self, .params = std::move(request), .page_size = page_size, .max_pages = max_pages, .mr = mr });
+		auto *st = alloc.new_object<paged_search::state>(self, std::move(request), page_size, max_pages, mr);
 		ldap::paged_search out = detail::paged_access::make(st);
 		if (auto r = st->take_page(co_await st->request_page({})); !r) {
 			co_return std::unexpected(std::move(r.error()));
@@ -302,20 +312,69 @@ namespace detail {
 
 namespace {
 
+	// On the strand: stops the search (releasing the server's paging state)
+	// and frees `s`, which lives on its connection's resource.
+	void free_paged(paged_search::state *s) noexcept
+	{
+		s->stop();
+		core_ref keep = s->conn;
+		std::pmr::polymorphic_allocator<> alloc(keep->mr());
+		alloc.delete_object(s);
+	}
+
+	// A reference on a paged search's state (none for null), taken when a
+	// next() task is made: the state outlives the task even when the
+	// paged_search is destroyed before the task runs or while it waits.
+	class paged_ref
+	{
+	  public:
+		explicit paged_ref(paged_search::state *s) noexcept : s_(s)
+		{
+			if (s_ != nullptr) {
+				s_->refs.fetch_add(1, std::memory_order_relaxed);
+			}
+		}
+		paged_ref(paged_ref &&other) noexcept : s_(std::exchange(other.s_, nullptr)) {}
+		paged_ref(const paged_ref &) = delete;
+		auto operator=(const paged_ref &) -> paged_ref & = delete;
+		auto operator=(paged_ref &&) -> paged_ref & = delete;
+		~paged_ref() { release(s_); }
+
+		[[nodiscard]] auto get() const noexcept -> paged_search::state * { return s_; }
+
+		// Drops one reference on `s`, freeing it with the last (on the strand:
+		// a task's frame ends there, the handle's reference is dropped there).
+		static void release(paged_search::state *s) noexcept
+		{
+			if (s != nullptr && s->refs.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+				free_paged(s);
+			}
+		}
+
+	  private:
+		paged_search::state *s_;
+	};
+
 	void delete_paged(paged_search::state *s) noexcept
 	{
 		if (s == nullptr) {
 			return;
 		}
 		detail::run_on_strand(*s->conn, [s] noexcept {
-			s->stop();
-			core_ref keep = s->conn;
-			std::pmr::polymorphic_allocator<> alloc(keep->mr());
-			alloc.delete_object(s);
+			s->destroyed = true;
+			if (s->in_next) {
+				// Wake the next() waiting on the current page: it ends, and the page
+				// with it, before the state goes.
+				if (auto *page = connection::core::stream_state(s->current)) {
+					s->conn->abandon(page->op);
+					page->op.ready.set();
+				}
+			}
+			paged_ref::release(s);// the handle's reference
 		});
 	}
 
-	auto next_page_entry(paged_search::state *sp) -> capy::task<result<std::optional<entry>>>;
+	auto next_page_entry(paged_ref ref) -> capy::task<result<std::optional<entry>>>;
 
 }// namespace
 
@@ -355,17 +414,21 @@ auto paged_search::controls() const noexcept -> const std::pmr::vector<control> 
 
 auto paged_search::next() -> capy::task<result<std::optional<entry>>>
 {
-	return detail::on_strand(state_ == nullptr ? core_ref() : state_->conn, next_page_entry(state_));
+	return detail::on_strand(state_ == nullptr ? core_ref() : state_->conn, next_page_entry(paged_ref(state_)));
 }
 
 namespace {
 
-	auto next_page_entry(paged_search::state *sp) -> capy::task<result<std::optional<entry>>>
+	auto next_page_entry(paged_ref ref) -> capy::task<result<std::optional<entry>>>
 	{
+		paged_search::state *sp = ref.get();
 		if (sp == nullptr) {
 			co_return std::unexpected(no_connection("search"));
 		}
 		paged_search::state &s = *sp;
+		if (s.destroyed) {
+			co_return fail(capy::error::canceled, op_context("search", s.params.base) + " (paged_search destroyed)");
+		}
 		if (s.finished) {
 			if (s.error_) {
 				co_return std::unexpected(*s.error_);
@@ -390,6 +453,11 @@ namespace {
 		while (true) {
 			const std::size_t seen = s.current.references().size();
 			auto e = co_await s.current.next();
+			if (s.destroyed) {// the page was abandoned: keep the cookie for stop()'s release
+				co_return finish(
+				  make_error(capy::error::canceled, op_context("search", s.params.base) + " (paged_search destroyed)"),
+				  false);
+			}
 			const auto &refs = s.current.references();
 			s.references.insert(s.references.end(), refs.begin() + static_cast<std::ptrdiff_t>(seen), refs.end());
 			if (!e) {
@@ -419,7 +487,14 @@ namespace {
 					  "{}: more than max_pages ({}) pages", op_context("search", s.params.base), s.max_pages)),
 				  false);
 			}
-			if (auto r = s.take_page(co_await s.request_page(s.cookie)); !r) {
+			auto page = co_await s.request_page(s.cookie);
+			if (s.destroyed) {
+				s.current = page ? std::move(*page) : ldap::search_stream{};// stop() abandons it and releases
+				co_return finish(
+				  make_error(capy::error::canceled, op_context("search", s.params.base) + " (paged_search destroyed)"),
+				  false);
+			}
+			if (auto r = s.take_page(std::move(page)); !r) {
 				co_return finish(std::move(r.error()), false);
 			}
 		}

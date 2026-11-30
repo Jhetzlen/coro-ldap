@@ -116,7 +116,7 @@ namespace {
 	}
 
 	// Adds `by` to the " at position N" that ends a filter parse error.
-	void shift_position(std::pmr::string &context, std::size_t by)
+	void shift_position(std::string &context, std::size_t by)
 	{
 		constexpr std::string_view marker = " at position ";
 		const auto at = context.rfind(marker);
@@ -247,13 +247,13 @@ auto to_control(const matched_values &c, std::pmr::memory_resource *mr) -> resul
 	return encode_matched_values(c, mr);
 }
 
-auto parse_values_return_filter(std::string_view text, std::pmr::memory_resource *mr) -> result<std::vector<filter>>
+auto parse_values_return_filter(std::string_view text) -> result<std::vector<filter>>
 {
 	// `at`: where the item starts in `text`, so positions in the filter's
 	// errors refer to the whole text.
 	// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): local, two callers
 	const auto item = [&](std::string_view t, std::size_t index, std::size_t at) -> result<filter> {
-		auto f = filter::parse(t, mr);
+		auto f = filter::parse(t);
 		if (!f) {
 			shift_position(f.error().context, at);
 			f.error().context.insert(0, detail::format("{}: item {}: ", matched_values_name, index + 1));

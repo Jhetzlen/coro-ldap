@@ -96,9 +96,9 @@ struct matched_values
 	friend auto operator==(const matched_values &, const matched_values &) -> bool = default;
 };
 
-// The string form of a ValuesReturnFilter (RFC 3876 section 5).
-[[nodiscard]] auto parse_values_return_filter(std::string_view text,
-  std::pmr::memory_resource *mr = std::pmr::get_default_resource()) -> result<std::vector<ldap::filter>>;
+// The string form of a ValuesReturnFilter (RFC 3876 section 5), on the
+// default resource.
+[[nodiscard]] auto parse_values_return_filter(std::string_view text) -> result<std::vector<ldap::filter>>;
 
 // Virtual List View (draft-ietf-ldapext-ldapv3-vlv-09); needs a
 // server_side_sort on the same search.

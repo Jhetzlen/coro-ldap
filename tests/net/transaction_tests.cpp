@@ -1,4 +1,5 @@
 // RFC 5805 transactions against the scripted mock server.
+#include "../unit/counting_resource.hpp"
 #include "jhetz/ldap/cancel.hpp"
 #include "jhetz/ldap/connection.hpp"
 #include "jhetz/ldap/controls.hpp"
@@ -603,6 +604,115 @@ TEST_CASE("transaction: commit refuses while an update is in flight", "[net][tra
 	m.check_server();
 	REQUIRE(m.log.received.size() == 3);
 	CHECK(end_request_of(m.log.received[2]) == ldap::end_transaction_request{ false, txn_id });
+}
+
+TEST_CASE("transaction: destroyed while an operation is pending", "[net][transaction]")
+{
+	// The operation's task holds the transaction's state, whether it is
+	// suspended or not started yet when the transaction is destroyed: the
+	// state is freed with the last of them (ASan checks the use, `counting`
+	// the free).
+	counting_resource counting;
+	{
+		const scoped_default_resource scope(&counting);
+		const auto who = [] { return answer({ ext_resp(4, 0, std::nullopt, "dn:cn=admin,dc=example,dc=org") }); };
+		SECTION("an update, suspended")
+		{
+			mock_ldap m;
+			m.serve({ answer({ started(1) }),
+			  step{},// the add: answered along with the destructor's abort
+			  answer({ result_msg<ldap::add_response>(2), ended(3, 0, {}) }),
+			  who() });
+			auto t = m.run(ldap::transaction::begin(m.conn));
+			REQUIRE(t.has_value());
+			outcome<ldap::result<ldap::update_result>> add;
+			spawn(m.ioc, t->add({ .entry = jdoe, .attributes = { { "uid", { "jdoe" } } } }), add);
+			drive_until(m.ioc, [&m] { return m.log.received.size() == 2; });
+			CHECK_FALSE(add.done());
+			run_on(m.ioc, m.conn.executor(), [&t] { *t = ldap::transaction{}; });
+			drive_until(m.ioc, [&add] { return add.done(); });
+			CHECK(add.get().has_value());
+			REQUIRE(m.run(ldap::who_am_i(m.conn)).has_value());
+			CHECK(m.conn.outstanding_count() == 0);
+			m.check_server();
+			REQUIRE(m.log.received.size() == 4);
+			CHECK(end_request_of(m.log.received[2]) == ldap::end_transaction_request{ false, txn_id });
+		}
+		SECTION("a commit, suspended")
+		{
+			mock_ldap m;
+			m.serve({ answer({ started(1) }),
+			  step{},// the commit: answered along with the destructor's abort
+			  answer({ ended(2, 0, {}), ended(3, 0, {}) }),
+			  who() });
+			auto t = m.run(ldap::transaction::begin(m.conn));
+			REQUIRE(t.has_value());
+			outcome<ldap::result<ldap::commit_result>> commit;
+			spawn(m.ioc, t->commit(), commit);
+			drive_until(m.ioc, [&m] { return m.log.received.size() == 2; });
+			run_on(m.ioc, m.conn.executor(), [&t] { *t = ldap::transaction{}; });
+			drive_until(m.ioc, [&commit] { return commit.done(); });
+			CHECK(commit.get().has_value());
+			REQUIRE(m.run(ldap::who_am_i(m.conn)).has_value());
+			m.check_server();
+			REQUIRE(m.log.received.size() == 4);
+			CHECK(end_request_of(m.log.received[1]) == ldap::end_transaction_request{ true, txn_id });
+			CHECK(end_request_of(m.log.received[2]) == ldap::end_transaction_request{ false, txn_id });
+		}
+		SECTION("an abort, suspended")
+		{
+			mock_ldap m;
+			m.serve({ answer({ started(1) }), step{}, answer({ ended(2, 0, {}), ended(3, 0, {}) }), who() });
+			auto t = m.run(ldap::transaction::begin(m.conn));
+			REQUIRE(t.has_value());
+			outcome<ldap::result<void>> abort;
+			spawn(m.ioc, t->abort(), abort);
+			drive_until(m.ioc, [&m] { return m.log.received.size() == 2; });
+			run_on(m.ioc, m.conn.executor(), [&t] { *t = ldap::transaction{}; });
+			drive_until(m.ioc, [&abort] { return abort.done(); });
+			CHECK(abort.get().has_value());
+			REQUIRE(m.run(ldap::who_am_i(m.conn)).has_value());
+			m.check_server();
+			REQUIRE(m.log.received.size() == 4);
+		}
+		SECTION("an update made but not started")
+		{
+			mock_ldap m;
+			m.serve({ answer({ started(1) }),
+			  answer({ ended(2, 0, {}) }),// the destructor's abort
+			  answer({ ext_resp(3, 0, std::nullopt, "dn:cn=admin,dc=example,dc=org") }) });
+			auto t = m.run(ldap::transaction::begin(m.conn));
+			REQUIRE(t.has_value());
+			auto task = t->add({ .entry = jdoe, .attributes = { { "uid", { "jdoe" } } } });
+			auto commit = t->commit();
+			run_on(m.ioc, m.conn.executor(), [&t] { *t = ldap::transaction{}; });
+			auto r = m.run(std::move(task));
+			REQUIRE_FALSE(r.has_value());
+			CHECK(r.error().code == std::errc::invalid_argument);
+			CHECK_THAT(std::string(r.error().context), Catch::Matchers::EndsWith("the transaction was destroyed"));
+			auto c = m.run(std::move(commit));
+			REQUIRE_FALSE(c.has_value());
+			CHECK(c.error().code == std::errc::invalid_argument);
+			REQUIRE(m.run(ldap::who_am_i(m.conn)).has_value());
+			m.check_server();
+			REQUIRE(m.log.received.size() == 3);// nothing sent for the add or the commit
+			CHECK(end_request_of(m.log.received[1]) == ldap::end_transaction_request{ false, txn_id });
+		}
+		SECTION("an update that never gets its answer")
+		{
+			mock_ldap m;
+			m.serve({ answer({ started(1) }), step{}, step{} });
+			auto t = m.run(ldap::transaction::begin(m.conn));
+			REQUIRE(t.has_value());
+			outcome<ldap::result<ldap::update_result>> add;
+			spawn(m.ioc, t->add({ .entry = jdoe, .attributes = { { "uid", { "jdoe" } } } }), add);
+			drive_until(m.ioc, [&m] { return m.log.received.size() == 2; });
+			run_on(m.ioc, m.conn.executor(), [&t] { *t = ldap::transaction{}; });
+			drive_until(m.ioc, [&m] { return m.log.received.size() == 3; });// the abort
+			// ~mock_ldap closes the connection: the add fails and frees the state.
+		}
+	}
+	CHECK(counting.outstanding_count() == 0);
 }
 
 TEST_CASE("transaction: a raw transaction specification is refused too", "[net][transaction]")

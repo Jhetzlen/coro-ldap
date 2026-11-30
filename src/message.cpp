@@ -58,9 +58,22 @@ ldap_result::ldap_result(ldap_result &&other, const allocator_type &alloc)
 	diagnostic_message(std::move(other.diagnostic_message), alloc), referral(std::move(other.referral), alloc)
 {}
 
+// The guard keeps a self-move a no-op, as the copy assignment: libstdc++'s
+// string and vector empty themselves on one.
+auto ldap_result::operator=(ldap_result &&other) -> ldap_result &
+{
+	if (this == &other) {
+		return *this;
+	}
+	result_code = other.result_code;
+	matched_dn = std::move(other.matched_dn);
+	diagnostic_message = std::move(other.diagnostic_message);
+	referral = std::move(other.referral);
+	return *this;
+}
+
 auto ldap_result::to_error(std::string_view context) const -> error
 {
-	// On the default resource (see error.hpp).
 	error e;
 	e.code = std::error_code(result_code, result_category());
 	e.diagnostic_message.assign(diagnostic_message);
@@ -99,6 +112,9 @@ auto control::operator=(const control &other) -> control &
 
 auto control::operator=(control &&other) -> control &
 {
+	if (this == &other) {
+		return *this;
+	}
 	type = std::move(other.type);
 	criticality = other.criticality;
 	assign_optional(value, std::move(other.value), get_allocator());
@@ -110,6 +126,16 @@ partial_attribute::partial_attribute(std::string_view type_,
   const allocator_type &alloc)
   : type(type_, alloc), values(strings(values_, alloc))
 {}
+
+auto partial_attribute::operator=(partial_attribute &&other) -> partial_attribute &
+{
+	if (this == &other) {
+		return *this;
+	}
+	type = std::move(other.type);
+	values = std::move(other.values);
+	return *this;
+}
 
 sasl_auth::sasl_auth(std::string_view mechanism_, std::optional<std::string_view> credentials_)
   : mechanism(mechanism_), credentials(optional_string(credentials_, {}))
@@ -141,6 +167,9 @@ auto bind_response::operator=(const bind_response &other) -> bind_response &
 
 auto bind_response::operator=(bind_response &&other) -> bind_response &
 {
+	if (this == &other) {
+		return *this;
+	}
 	result = std::move(other.result);
 	assign_optional(server_sasl_creds, std::move(other.server_sasl_creds), get_allocator());
 	return *this;
@@ -201,6 +230,9 @@ auto extended_response::operator=(const extended_response &other) -> extended_re
 
 auto extended_response::operator=(extended_response &&other) -> extended_response &
 {
+	if (this == &other) {
+		return *this;
+	}
 	result = std::move(other.result);
 	assign_optional(response_name, std::move(other.response_name), get_allocator());
 	assign_optional(response_value, std::move(other.response_value), get_allocator());
@@ -243,6 +275,9 @@ auto intermediate_response::operator=(const intermediate_response &other) -> int
 
 auto intermediate_response::operator=(intermediate_response &&other) -> intermediate_response &
 {
+	if (this == &other) {
+		return *this;
+	}
 	assign_optional(response_name, std::move(other.response_name), alloc_);
 	assign_optional(response_value, std::move(other.response_value), alloc_);
 	return *this;
@@ -278,6 +313,9 @@ auto message::operator=(const message &other) -> message &
 
 auto message::operator=(message &&other) -> message &
 {
+	if (this == &other) {
+		return *this;
+	}
 	id = other.id;
 	assign_variant(op, std::move(other.op), get_allocator());
 	controls = std::move(other.controls);

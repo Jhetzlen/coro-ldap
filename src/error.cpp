@@ -469,13 +469,13 @@ namespace detail {
 
 }// namespace detail
 
-auto error::message(std::pmr::memory_resource *mr) const -> std::pmr::string
+auto error::message() const -> std::string
 {
 	// "<context>: <code message> [<category>:<value>]; server: ...; matched DN: ...; referrals: ..."
 	// The server's text is sanitized and cut (error.hpp).
 	constexpr std::size_t max_shown = 256;// bytes of each server string
 	constexpr std::size_t max_referrals = 8;
-	std::pmr::string out(mr);
+	std::string out;
 	if (!context.empty()) {
 		out += context;
 		out += ": ";

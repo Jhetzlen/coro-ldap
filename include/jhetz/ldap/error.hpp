@@ -2,7 +2,6 @@
 #pragma once
 
 #include <expected>
-#include <memory_resource>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -154,20 +153,19 @@ auto cond_category() noexcept -> const std::error_category &;// "ldap.cond"
 }
 
 // An error: its code plus what the server and the client said about it.
-// Not allocator-aware: always on the default resource.
+// Plain std:: strings: not allocator-aware.
 struct error
 {
 	std::error_code code{};
 	// The server's LDAPResult fields, as sent; empty when none.
-	std::pmr::string matched_dn{};
-	std::pmr::string diagnostic_message{};
-	std::pmr::vector<std::pmr::string> referrals{};// from a referral result
-	std::pmr::string context{};// client-side path, e.g. "ber: integer at offset 12"
+	std::string matched_dn{};
+	std::string diagnostic_message{};
+	std::vector<std::string> referrals{};// from a referral result
+	std::string context{};// client-side path, e.g. "ber: integer at offset 12"
 
 	// Everything above on one line, the server's text sanitized and cut at 256
 	// bytes, at most 8 referrals.
-	[[nodiscard]] auto message(std::pmr::memory_resource *mr = std::pmr::get_default_resource()) const
-	  -> std::pmr::string;
+	[[nodiscard]] auto message() const -> std::string;
 
 	friend auto operator==(const error &, const error &) -> bool = default;
 };

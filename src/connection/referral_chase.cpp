@@ -294,9 +294,9 @@ namespace {
 	// Tries the URIs of one reference in order until one is followed; over a
 	// limit, the first URI is limit_reached and the others are skipped. Fails
 	// only when the chase is cancelled.
-	template<class Params, class Value, class Op>
+	template<class Params, class Value, class String, class Op>
 	auto follow(chase_state &st,
-	  std::span<const std::pmr::string> uris,
+	  std::span<const String> uris,
 	  reference_kind kind,
 	  std::size_t depth,
 	  const Params &base,
@@ -373,7 +373,7 @@ namespace {
 			// A referral result from the target: chase it one hop deeper.
 			st.record(uri, kind, depth, referral_outcome::followed);
 			auto nested = co_await follow<Params, Value>(st,
-			  std::span<const std::pmr::string>(v.error().referrals),
+			  std::span<const std::string>(v.error().referrals),
 			  reference_kind::referral,
 			  depth + 1,
 			  p->request,
@@ -492,7 +492,7 @@ namespace {
 			co_return { .value = std::unexpected(std::move(r.error())), .origin_failed = true };
 		}
 		auto f = co_await follow<Params, Value>(
-		  st, std::span<const std::pmr::string>(r.error().referrals), reference_kind::referral, 1, request, op);
+		  st, std::span<const std::string>(r.error().referrals), reference_kind::referral, 1, request, op);
 		if (!f) {
 			co_return { .value = std::unexpected(std::move(f.error())) };
 		}

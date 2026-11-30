@@ -664,8 +664,8 @@ namespace detail {
 
 	struct client_state
 	{
-		client_state(corosio::io_context &io, client_options o, std::pmr::memory_resource *memory)
-		  : ioc(&io), strand(io.get_executor()), options(std::move(o)), mr(memory), health(options.backoff),
+		client_state(corosio::io_context &io, client_options o)
+		  : ioc(&io), strand(io.get_executor()), options(std::move(o)), health(options.backoff),
 			pool(io, options, health)
 		{
 			auto &servers = health.servers;
@@ -694,7 +694,6 @@ namespace detail {
 		// Everything below is used on it.
 		client::executor_type strand;
 		client_options options;
-		std::pmr::memory_resource *mr;
 		server_health health;
 		connection_pool pool;
 		// The first entry of options.servers check_server() refuses, or of
@@ -805,8 +804,8 @@ namespace detail {
 		auto connect_and_set_up(state_ptr self, std::size_t i) -> capy::task<result<connection>>
 		{
 			const auto &address = self->health.servers[i].address;
-			auto c = self->connector ? co_await self->connector(*self->ioc, address, self->options.connection, self->mr)
-									 : co_await ldap::connect(*self->ioc, address, self->options.connection, self->mr);
+			auto c = self->connector ? co_await self->connector(*self->ioc, address, self->options.connection)
+									 : co_await ldap::connect(*self->ioc, address, self->options.connection);
 			if (!c) {
 				co_return std::unexpected(std::move(c.error()));
 			}
@@ -1283,7 +1282,7 @@ namespace detail {
 				  authorize(referral_hop{ .target = target, .depth = depth, .origin = origin }), self->options.setup);
 			};
 			return make_policy_connector(
-			  *self->ioc, detail::origin_protected(*held), self->options.connection, std::move(choose), self->mr);
+			  *self->ioc, detail::origin_protected(*held), self->options.connection, std::move(choose));
 		}
 
 		// The switches of client_options::referrals, and the observer's hook.
@@ -1461,8 +1460,8 @@ exclusive_lease::exclusive_lease(std::shared_ptr<detail::client_state> state,
 
 // ---------------------------------------------------------------- client
 
-client::client(corosio::io_context &ioc, client_options options, std::pmr::memory_resource *mr)
-  : state_(std::make_shared<detail::client_state>(ioc, std::move(options), mr))
+client::client(corosio::io_context &ioc, client_options options)
+  : state_(std::make_shared<detail::client_state>(ioc, std::move(options)))
 {}
 
 auto client::operator=(client &&other) noexcept -> client &

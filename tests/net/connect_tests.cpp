@@ -1840,7 +1840,8 @@ TEST_CASE("connect allocates the transport from the given resource", "[net][conn
 		spawn(ioc, accept_and_close(srv.acc), server);
 		auto u = ldap::url::parse(srv.url("ldap"));
 		REQUIRE(u.has_value());
-		auto t = run_task(ioc, net::connect(ioc, *u, {}, &counting));
+		const ldap::test::scoped_default_resource scope(&counting);
+		auto t = run_task(ioc, net::connect(ioc, *u, {}));
 		REQUIRE(t.has_value());
 		server.get();
 		CHECK(t->endpoint().get_allocator().resource() == &counting);
@@ -1852,7 +1853,10 @@ TEST_CASE("connect allocates the transport from the given resource", "[net][conn
 	jhetz::ldap::test::counting_resource for_wrap;
 	{
 		auto [a, b] = capy::test::make_stream_pair();
-		auto t = net::transport::wrap(std::move(a), "a custom stream with a long name", &for_wrap);
+		auto t = [&] {
+			const ldap::test::scoped_default_resource scope(&for_wrap);
+			return net::transport::wrap(std::move(a), "a custom stream with a long name");
+		}();
 		CHECK(t.endpoint().get_allocator().resource() == &for_wrap);
 		CHECK(for_wrap.allocations() == 3);// the transport block, its name and the stream
 	}

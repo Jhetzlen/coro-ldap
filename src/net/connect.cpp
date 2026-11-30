@@ -67,8 +67,7 @@ namespace {
 	using detail::clock;
 	using detail::deadline_t;
 
-	// Contexts are built as std::string (cold path) and copied into the
-	// error, which lives on the default resource.
+	// Contexts are built as std::string (cold path), as the error's own.
 	auto str(std::string_view s) -> std::string { return std::string(s); }
 
 	auto to_text(const corosio::endpoint &ep) -> std::string
@@ -251,9 +250,9 @@ namespace {
 
 }// namespace
 
-auto connect(corosio::io_context &ioc, url u, connect_options options, std::pmr::memory_resource *mr)
-  -> capy::task<result<transport>>
+auto connect(corosio::io_context &ioc, url u, connect_options options) -> capy::task<result<transport>>
 {
+	std::pmr::memory_resource *mr = std::pmr::get_default_resource();
 	const auto start = clock::now();
 	const std::string server = str(to_string(u.scheme())) + "://" + str(u.authority());
 	const std::string target = quoted("connect", server);

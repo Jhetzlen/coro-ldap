@@ -219,7 +219,8 @@ TEST_CASE("connection: search result errors", "[net][connection]")
 	auto referral = m.run(m.conn.search({ .base = ldap::dn{ "ou=missing,dc=example,dc=org" } }));
 	REQUIRE_FALSE(referral.has_value());
 	CHECK(referral.error().code == errc::referral);
-	CHECK(referral.error().referrals == ldap::string_list{ "ldap://b.example.org/ou=missing,dc=example,dc=org" });
+	CHECK(
+	  referral.error().referrals == std::vector<std::string>{ "ldap://b.example.org/ou=missing,dc=example,dc=org" });
 	CHECK(referral.error().matched_dn.empty());
 
 	// Still usable.
@@ -2374,7 +2375,8 @@ TEST_CASE("connection: entries live on the resource given to search", "[net][con
 	// work its destructor posts, after the stream is gone.
 	std::pmr::monotonic_buffer_resource arena;
 	{
-		mock_ldap m({}, &conn_mr);
+		const scoped_default_resource scope(&conn_mr);// the connection's state
+		mock_ldap m;
 		m.serve({ answer({ entry_msg(1, "uid=a,ou=people,dc=example,dc=org", "A"),
 					entry_msg(1, "uid=b,ou=people,dc=example,dc=org", "B"),
 					done_msg(1) }),

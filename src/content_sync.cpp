@@ -385,6 +385,11 @@ namespace {
 			if (!set) {
 				return std::unexpected(std::move(set.error()));
 			}
+			// Each syncUUID is an OCTET STRING of 16 bytes, 18 encoded: an upper
+			// bound read from bytes already in memory, capped like the message
+			// decoder's element budget.
+			constexpr std::size_t encoded_uuid_size = sync_uuid_size + 2;
+			out.sync_uuids.reserve(std::min(set->remaining() / encoded_uuid_size, default_max_elements));
 			while (!set->empty()) {
 				auto u = read_uuid(*set);
 				if (!u) {

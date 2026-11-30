@@ -134,8 +134,10 @@ ldap::result<ldap::dn> d = ldap::dn::parse(user_text);  // runtime text: never t
   control characters, a well-formed UTF-8 host (an ldapi path stays
   bytes), no critical extension, and no DN (an empty one
   aside), attributes, scope or filter. `parse_server(text, mr)` and
-  `parse_servers(texts, mr)` (a range or braced list of strings; the
-  error names the index) apply it after `parse`; the explicit literal
+  `parse_servers(texts)` (a range or braced list of strings; the
+  error names the index; a `std::vector<url>` on the default resource,
+  so no `mr`: elements on another resource would outlive it in a
+  `std::` container) apply it after `parse`; the explicit literal
   `ldap::url{"ldaps://ldap.example.org"}` checks `scheme://host[:port]`
   (optional trailing `/`) at compile time, a subset of what
   `parse_server` takes. `net::connect` shares the host and extension half
@@ -1960,7 +1962,7 @@ struct error {
     std::error_code         code;        // see categories below
     std::string             matched_dn;  // server's matchedDN; empty: none
     std::string             diagnostic_message; // server's diagnosticMessage; empty: none
-    std::vector<url>        referrals;   // from a referral result
+    std::vector<std::string> referrals;  // from a referral result
     std::string             context;     // client-side path, e.g.
                                          // "search ou=people: entry uid=x: attribute uidNumber"
     auto message() const -> std::string; // everything above, human readable
@@ -1978,12 +1980,12 @@ Error-code categories:
 | `ldap.client` | `ldap::client_errc` | codec: `decode_error`, `message_too_large`, `nesting_too_deep`, `unsupported_tag`, `unexpected_tag`, `integer_overflow`, `unsupported_operation`, `encode_error`; input: `invalid_filter`, `invalid_dn`, `invalid_attribute`, `invalid_url`, `string_prep_failed`; connection: `unexpected_response`, `not_connected`, `not_sent`, `bind_failed`, `operation_in_progress`, `unauthenticated_bind`, `tls_required`, `gssapi_failure`, `security_layer_required`, `security_layer_unavailable`, `security_layer_in_effect`; mapping: `missing_attribute`, `too_many_values`, `conversion_failed`, `schema_mismatch`, `naming_value_changed`, `incomplete_values`, `no_equality_rule`; facade: `would_deadlock`; environment: `internal_error` |
 | system / TLS | from Corosio / Capy | `connection_refused`; `capy::error::timeout`, `canceled`, `stream_truncated`; TLS errors in the `corosio.openssl` category |
 
-`error`'s strings are `std::pmr::string` but always on the default
-resource, never an arena, even when decoding into one fails: errors outlive
-the operation (they go up the stack and into logs) and are the cold path.
-They use whatever the default resource is when they are built, so an
-application that replaces the default resource must keep it alive as long
-as its errors.
+`error`'s strings are plain `std::string` (and `std::vector<std::string>`
+for the referrals), never on an arena, even when decoding into one fails:
+errors outlive the operation (they go up the stack and into logs) and are
+the cold path. Earlier versions used `std::pmr::string` on the default
+resource current when the error was built, which tied an error's lifetime
+to that resource and made `sizeof(error)` larger for no use.
 
 `message()` shows the server's text (diagnostic, matched DN, referrals)
 sanitized: valid UTF-8 is kept, control characters (C0, DEL, C1), bidi
@@ -2365,7 +2367,7 @@ closes the connection and joins the thread, and moves and copies leave a
 `sync::transaction` made by it valid.
 
 Implemented under it (step 4, `jhetz_ldap`, namespace `ldap::net`):
-- `net::connect(ctx, url, connect_options, mr)` returns a `net::transport`
+- `net::connect(ctx, url, connect_options)` returns a `net::transport`
   over TCP, TLS or a Unix socket. One deadline (`timeout`, an
   `optional<milliseconds>`, default 30 s; `nullopt` = no limit; zero or
   negative fails at once) covers name lookup, every TCP attempt and the TLS
@@ -2546,8 +2548,8 @@ Implemented under it (step 4, `jhetz_ldap`, namespace `ldap::net`):
   consumed). No timeout of its own: step 5 cancels with stop tokens.
 
 Implemented (steps 5a and 5b, `ldap::connection`, also in `jhetz_ldap`):
-- `ldap::connect(ioc, url, connection_options, mr)` wraps `net::connect`;
-  `connection(ioc, net::transport, options, mr)` runs over any transport
+- `ldap::connect(ioc, url, connection_options)` wraps `net::connect`;
+  `connection(ioc, net::transport, options)` runs over any transport
   whose I/O runs on `ioc` (the tests use a Unix socket pair with a scripted
   server that reads with `testing::read_message`). `simple_bind`, `search`,
   `search_stream`, `unbind`, `close()`.
@@ -3004,8 +3006,8 @@ lose the connection along with the error.
   keeps the target's resource): the decoded message model (`message`, the
   responses, `ldap_result`, `control`, `partial_attribute`, the typed
   response controls), `filter`, `dn`, `attribute_description`, `entry`, `url`,
-  `ber::writer`. `error` is the deliberate exception (section 5), and so
-  are the request operations (3jj.2): built once per operation and never
+  `ber::writer`. `error` holds plain `std::string`s (section 5), and the
+  request operations (3jj.2) are not allocator-aware either: built once per operation and never
   bulk-decoded, they are plain values with `std::pmr` members on the default
   resource. Their allocator-aware special members were about 300 lines of
   constructors and assignments the decode path never used; the connection
@@ -3020,15 +3022,25 @@ lose the connection along with the error.
   the members of allocator-aware types are `std::pmr` (entry values,
   `extended_result`, the message model); every other returned string is
   `std::string` (`who_am_i()`, `password_modify()`'s generated password,
-  `start_transaction()`'s identifier, `sync::transaction::identifier()`).
-  `ldap::error` (pmr members, default resource) is the documented
-  exception. String parameters of a coroutine (task) are taken by value,
+  `start_transaction()`'s identifier, `sync::transaction::identifier()`),
+  and so are `ldap::error`'s members and `error::message()`. A call that
+  takes no `mr` and returns a `std::vector` (`url::parse_servers`,
+  `parse_values_return_filter`) builds its elements on the default
+  resource. The result aggregates (`update_result`, `extended_result`,
+  `compare_result`, `basic_search_result`, `ad::dirsync_result`) have
+  `std::pmr` members but are not allocator-aware: they are returned by
+  value, and a `std::pmr::vector` of them leaves each member on the
+  resource it was built with. String parameters of a coroutine (task) are taken by value,
   so the frame owns them (`end_transaction(std::string identifier)`).
 
 **`std::pmr` (implemented, step 4b).**
 - Rule: an object decoded into a caller-supplied arena must not outlive it.
   Copies of pmr containers use the default resource, so copying out is always
-  safe, and results decoded with default options are always safe.
+  safe, and results decoded with default options are always safe. A move
+  out of an object on an arena keeps the arena's resource (move
+  construction propagates the allocator, e.g. `m.op =
+  std::move(arena_msg.op)` into a fresh variant alternative): only a copy
+  goes to the default resource.
 - BER parsing itself never allocates (`ber::reader` returns views into the
   receive buffer). Decoded values are copied into the chosen resource, so
   there is one owning message type; a zero-copy view model (values pointing
@@ -3037,6 +3049,17 @@ lose the connection along with the error.
   lifetimes.
 - Coroutine frames already accept a memory resource via Capy's
   `run_async(ex, mr)`.
+- Two resources, two lifetimes. The operation's (`search(params, mr)` and
+  the paged, streamed and chased searches) owns what the caller receives,
+  so an arena fits it. The connection's internals (buffers, the encoded
+  PDUs, the pending requests, single-response answers, the stream, paged
+  search and transaction state) allocate and free on every request, from
+  several strands for an `ldap::client`, so they take the default
+  resource current when the connection is made; a parameter for it (until
+  0.3) could only take a general-purpose, thread-safe resource, which the
+  default resource already is. Measured (MSVC 19.44 Release, 20,000
+  compares over a socket pair): a pool as that resource gained 6-7%, the
+  same as a pool installed as the default resource.
 - A per-message monotonic arena with a buffer that holds a typical
   response decodes with no heap allocations, and faster than the default
   heap resource. Decoding counts list elements first to reserve vectors

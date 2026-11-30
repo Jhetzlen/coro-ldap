@@ -246,6 +246,21 @@ TEST_CASE("sync info message", "[content_sync]")
 	}
 }
 
+TEST_CASE("syncIdSet: the UUID vector is reserved once", "[content_sync][pmr]")
+{
+	ldap::sync_info set{ ldap::sync_info_type::sync_id_set };
+	set.sync_uuids.assign(1000, counting_uuid());
+	const auto encoded = ldap::testing::encode_sync_info(set);
+	REQUIRE(encoded.has_value());
+	jhetz::ldap::test::counting_resource mr;
+	auto i = ldap::decode_sync_info(*encoded, &mr);
+	REQUIRE(i.has_value());
+	CHECK(i->sync_uuids == set.sync_uuids);
+	// No cookie: the vector's one allocation is all there is.
+	CHECK(mr.allocations() == 1);
+	CHECK(i->sync_uuids.capacity() == i->sync_uuids.size());
+}
+
 TEST_CASE("sync_uuid prints as RFC 4122 text", "[content_sync]")
 {
 	CHECK(ldap::to_string(counting_uuid()) == "00010203-0405-0607-0809-0a0b0c0d0e0f");

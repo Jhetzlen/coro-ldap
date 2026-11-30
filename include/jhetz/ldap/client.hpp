@@ -282,10 +282,9 @@ class client
   public:
 	using executor_type = connection::executor_type;
 
-	// Opens nothing yet; connections' state is allocated from `mr`.
-	client(boost::corosio::io_context &ioc,
-	  client_options options,
-	  std::pmr::memory_resource *mr = std::pmr::get_default_resource());
+	// Opens nothing yet; connections' state is allocated from the default
+	// memory resource current when each one is made.
+	client(boost::corosio::io_context &ioc, client_options options);
 	client(client &&other) noexcept = default;
 	auto operator=(client &&other) noexcept -> client &;
 	client(const client &) = delete;

@@ -127,6 +127,12 @@ struct sync_done
 	explicit sync_done(std::optional<std::string_view> cookie_,
 	  bool refresh_deletes_ = false,
 	  const allocator_type &alloc = {});
+	sync_done(std::optional<std::string_view> cookie_, const allocator_type &alloc) : sync_done(cookie_, false, alloc)
+	{}
+	// A resource pointer would otherwise convert to refresh_deletes (bool).
+	sync_done(std::optional<std::string_view> cookie_, std::pmr::memory_resource *mr)
+	  : sync_done(cookie_, false, allocator_type(mr))
+	{}
 	sync_done(const sync_done &other);
 	sync_done(sync_done &&) noexcept = default;
 	sync_done(const sync_done &other, const allocator_type &alloc);
@@ -179,6 +185,7 @@ struct sync_info
 	explicit sync_info(sync_info_type type_,
 	  std::optional<std::string_view> cookie_ = std::nullopt,
 	  const allocator_type &alloc = {});
+	sync_info(sync_info_type type_, const allocator_type &alloc) : sync_info(type_, std::nullopt, alloc) {}
 	sync_info(const sync_info &other);
 	sync_info(sync_info &&) noexcept = default;
 	sync_info(const sync_info &other, const allocator_type &alloc);

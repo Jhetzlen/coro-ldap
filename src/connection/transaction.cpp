@@ -196,6 +196,11 @@ struct transaction::state
 	std::pmr::vector<update> updates;
 	// Updates sent and not yet answered: commit() refuses while there are.
 	std::size_t in_flight = 0;
+	// The transaction handle and every operation task made from it
+	// (state_ref): the last one to go frees the state.
+	std::atomic<std::size_t> refs = 1;
+	// The transaction handle was destroyed: operations not yet started fail.
+	bool destroyed = false;
 	// Neither commit() nor abort() was called.
 	std::atomic<bool> open = true;
 	// No End Transaction answered yet: the destructor aborts it.
@@ -203,6 +208,46 @@ struct transaction::state
 };
 
 namespace {
+
+	// Frees `s`, which lives on its connection's resource.
+	void free_state(transaction::state *s) noexcept
+	{
+		core_ref keep = s->conn;
+		std::pmr::polymorphic_allocator<> alloc(keep->mr());
+		alloc.delete_object(s);
+	}
+
+	// A reference on a transaction's state (none for null), taken when an
+	// operation's task is made: the state outlives the task even when the
+	// transaction is destroyed before the task runs or while it is suspended.
+	class state_ref
+	{
+	  public:
+		explicit state_ref(transaction::state *s) noexcept : s_(s)
+		{
+			if (s_ != nullptr) {
+				s_->refs.fetch_add(1, std::memory_order_relaxed);
+			}
+		}
+		state_ref(state_ref &&other) noexcept : s_(std::exchange(other.s_, nullptr)) {}
+		state_ref(const state_ref &) = delete;
+		auto operator=(const state_ref &) -> state_ref & = delete;
+		auto operator=(state_ref &&) -> state_ref & = delete;
+		~state_ref() { release(s_); }
+
+		[[nodiscard]] auto get() const noexcept -> transaction::state * { return s_; }
+
+		// Drops one reference on `s`, freeing it with the last.
+		static void release(transaction::state *s) noexcept
+		{
+			if (s != nullptr && s->refs.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+				free_state(s);
+			}
+		}
+
+	  private:
+		transaction::state *s_;
+	};
 
 	void delete_transaction_now(transaction::state *s) noexcept
 	{
@@ -215,9 +260,8 @@ namespace {
 			}
 		} catch (...) {// NOLINT(bugprone-empty-catch): out of memory, the abort is best effort
 		}
-		core_ref keep = s->conn;
-		std::pmr::polymorphic_allocator<> alloc(keep->mr());
-		alloc.delete_object(s);
+		s->destroyed = true;
+		state_ref::release(s);// the handle's reference
 	}
 
 	void delete_transaction(transaction::state *s) noexcept
@@ -236,6 +280,10 @@ namespace {
 	{
 		if (s == nullptr) {
 			return no_connection(context);
+		}
+		if (s->destroyed) {
+			return make_error(std::make_error_code(std::errc::invalid_argument),
+			  std::string(context) + ": the transaction was destroyed");
 		}
 		if (!s->open) {
 			return make_error(std::make_error_code(std::errc::invalid_argument),
@@ -269,8 +317,9 @@ namespace {
 
 	// Runs one update of the transaction with the connection's detail::*_impl.
 	template<class Params>
-	auto run_update(transaction::state *s, Params request, std::string context) -> capy::task<result<update_result>>
+	auto run_update(state_ref ref, Params request, std::string context) -> capy::task<result<update_result>>
 	{
+		transaction::state *s = ref.get();
 		if (auto e = unusable(s, context)) {
 			co_return std::unexpected(std::move(*e));
 		}
@@ -290,7 +339,7 @@ namespace {
 	template<class Params> auto update(transaction::state *s, Params request) -> capy::task<result<update_result>>
 	{
 		std::string context = detail::update_context(request);
-		return detail::on_strand(conn_of(s), run_update(s, std::move(request), std::move(context)));
+		return detail::on_strand(conn_of(s), run_update(state_ref(s), std::move(request), std::move(context)));
 	}
 
 }// namespace
@@ -375,8 +424,9 @@ namespace {
 		co_return reply;
 	}
 
-	auto commit_impl(transaction::state *s) -> capy::task<result<commit_result>>
+	auto commit_impl(state_ref ref) -> capy::task<result<commit_result>>
 	{
+		transaction::state *s = ref.get();
 		std::string context = "commit transaction";
 		if (auto e = unusable(s, context)) {
 			co_return std::unexpected(std::move(*e));
@@ -402,8 +452,9 @@ namespace {
 		co_return to_result(std::move(*reply));
 	}
 
-	auto abort_impl(transaction::state *s) -> capy::task<result<void>>
+	auto abort_impl(state_ref ref) -> capy::task<result<void>>
 	{
+		transaction::state *s = ref.get();
 		const std::string context = "abort transaction";
 		if (auto e = unusable(s, context)) {
 			co_return std::unexpected(std::move(*e));
@@ -422,9 +473,12 @@ namespace {
 
 auto transaction::commit() -> capy::task<result<commit_result>>
 {
-	return detail::on_strand(conn_of(state_), commit_impl(state_));
+	return detail::on_strand(conn_of(state_), commit_impl(state_ref(state_)));
 }
 
-auto transaction::abort() -> capy::task<result<void>> { return detail::on_strand(conn_of(state_), abort_impl(state_)); }
+auto transaction::abort() -> capy::task<result<void>>
+{
+	return detail::on_strand(conn_of(state_), abort_impl(state_ref(state_)));
+}
 
 }// namespace jhetz::ldap

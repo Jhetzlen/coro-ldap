@@ -1,4 +1,5 @@
 // change_password / reset_password (RFC 3062) against the scripted server.
+#include "../unit/counting_resource.hpp"
 #include "jhetz/ldap/connection.hpp"
 #include "jhetz/ldap/extended_operations.hpp"
 #include "mock_ldap.hpp"
@@ -162,18 +163,45 @@ TEST_CASE("passwords: the connection wipes its copies before freeing them", "[ne
 	constexpr std::string_view secret = "Wiped-Before-Free-S3cret";
 	secret_scanner scanner(secret);
 	{
-		mock_ldap m({}, &scanner);
-		m.serve({ answer({ ldap::message{ 1, ldap::bind_response{ ldap::ldap_result{ 0 } } } }),
-		  answer({ extended_ok(2) }),
-		  answer({ extended_ok(3) }),
-		  answer({ ldap::message{ 4, ldap::modify_response{ ldap::ldap_result{ 0 } } } }) });
-		CHECK(m.run(m.conn.simple_bind(jdoe, std::string(secret))).has_value());
-		CHECK(m.run(ldap::change_password(m.conn, jdoe, std::string(secret), std::string(new_pw))).has_value());
-		CHECK(m.run(ldap::reset_password(m.conn, jdoe, std::string(secret))).has_value());
-		CHECK(m.run(m.conn.modify({ .object = jdoe, .changes = { ldap::mod::replace("userPassword", { secret }) } }))
-			.has_value());
+		// The connection's state and every copy the library makes come from the
+		// default resource.
+		const scoped_default_resource scope(&scanner);
+		mock_ldap m;
+		SECTION("simple bind")
+		{
+			m.serve({ answer({ ldap::message{ 1, ldap::bind_response{ ldap::ldap_result{ 0 } } } }) });
+			CHECK(m.run(m.conn.simple_bind(jdoe, std::string(secret))).has_value());
+		}
+		SECTION("change_password")
+		{
+			m.serve({ answer({ extended_ok(1) }) });
+			CHECK(m.run(ldap::change_password(m.conn, jdoe, std::string(secret), std::string(new_pw))).has_value());
+		}
+		SECTION("reset_password")
+		{
+			m.serve({ answer({ extended_ok(1) }) });
+			CHECK(m.run(ldap::reset_password(m.conn, jdoe, std::string(secret))).has_value());
+		}
+		SECTION("a ModifyRequest")
+		{
+			m.serve({ answer({ ldap::message{ 1, ldap::modify_response{ ldap::ldap_result{ 0 } } } }) });
+			// Built by moves: an initializer list's copy would be the test's own.
+			ldap::modify_params p{ .object = jdoe };
+			auto change = ldap::mod::replace("userPassword", {});
+			change.modification.values.emplace_back(secret);
+			p.changes.push_back(std::move(change));
+			CHECK(m.run(m.conn.modify(std::move(p))).has_value());
+		}
+		SECTION("an AddRequest")
+		{
+			m.serve({ answer({ ldap::message{ 1, ldap::add_response{ ldap::ldap_result{ 0 } } } }) });
+			ldap::add_params p{ .entry = jdoe, .attributes = { { "uid", { "jdoe" } } } };
+			ldap::partial_attribute password("userPassword", {});
+			password.values.emplace_back(secret);
+			p.attributes.push_back(std::move(password));
+			CHECK(m.run(m.conn.add(std::move(p))).has_value());
+		}
 		m.check_server();
-		REQUIRE(m.log.received.size() == 4);
 	}
 	CHECK_FALSE(scanner.leaked());
 }
@@ -183,7 +211,8 @@ TEST_CASE("passwords: other requests are not wiped", "[net][password]")
 	constexpr std::string_view value = "Kept-As-Given-Description";
 	secret_scanner scanner(value);
 	{
-		mock_ldap m({}, &scanner);
+		const scoped_default_resource scope(&scanner);
+		mock_ldap m;
 		m.serve({ answer({ ldap::message{ 1, ldap::modify_response{ ldap::ldap_result{ 0 } } } }) });
 		CHECK(m.run(m.conn.modify({ .object = jdoe, .changes = { ldap::mod::replace("description", { value }) } }))
 			.has_value());

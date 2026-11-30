@@ -142,7 +142,13 @@ The CMake target `jhetz::ldap_core` (no networking, ICU only).
   which returns `result<filter>` (malformed text fails there, with
   `invalid_filter`). `encode_filter` writes BER straight from the tree;
   `to_string()` prints canonical RFC 4515 text for logs; `root()` gives a
-  read-only view of the nodes. Equality compares trees. `&&`, `||` and `!`
+  read-only view of the nodes. `children()` and `any()` are borrowed
+  ranges with `std::span`'s contract: their iterators point into the
+  filter, not the range, so an algorithm's iterator into a temporary
+  filter dangles (`std::ranges::find(filter::parse(t)->root().children(),
+  ...)`), and so does a range-for over one unless the compiler extends the
+  temporary's lifetime (C++23's P2718: GCC 15+ and Clang 19+ do, MSVC
+  19.4x does not): bind the filter to a variable first. Equality compares trees. `&&`, `||` and `!`
   only add nodes (AND / OR chains are flattened), so combining parsed
   filters cannot change their meaning. Filters nest at most
   `max_filter_depth` (24) levels and have at most `max_filter_elements`
@@ -255,9 +261,9 @@ The CMake target `jhetz::ldap_core` (no networking, ICU only).
   Absent and empty DN / scope / filter stay distinct, as referrals need.
   Server URLs: `check_server()` (non-empty host without control
   characters, UTF-8 except for an ldapi path, no critical extension, no DN, attributes, scope or filter;
-  an empty DN is allowed), `parse_server(text, mr)`, `parse_servers(texts,
-  mr) -> result<std::vector<url>>` (any range of strings or a braced list;
-  the context names the failing index, `servers[1]`), `url::server(scheme,
+  an empty DN is allowed), `parse_server(text, mr)`, `parse_servers(texts)
+  -> result<std::vector<url>>` (any range of strings or a braced list, on
+  the default resource; the context names the failing index, `servers[1]`), `url::server(scheme,
   host, port = nullopt, mr)` (a server URL from its parts, no text parsed:
   `host` is taken decoded, as `host()` returns it, so a `%` or `/` in it
   stays part of the host; an IPv6 address without brackets, an optional
@@ -273,7 +279,8 @@ The CMake target `jhetz::ldap_core` (no networking, ICU only).
   decoded; errors are `invalid_url` with the reason and offset. Comparison
   is syntactic on the decoded parts (hosts exactly, the DN with dn's
   equality, the filter as a tree), and `to_string()` is canonical.
-  `parse_list(uris)` keeps only the valid LDAP URLs (servers may send any
+  `parse_list(uris, mr)` (any range of strings: a reference's `uris`, an
+  error's `referrals`) keeps only the valid LDAP URLs (servers may send any
   scheme).
 - `jhetz/ldap/referral.hpp`: `referred_request(url, request)`, the request
   that progresses an operation at a referral's target (RFC 4511 section
@@ -299,7 +306,7 @@ itself needs only ICU.
   `capy::any_stream`. The TCP socket is owned separately from the TLS layer,
   which wraps it in reference mode, so StartTLS (step 7) can later add TLS to
   a plain connection in place (`net::start_tls`, below).
-- `jhetz/ldap/net/connect.hpp`: `co_await net::connect(ioc, url, options, mr)`
+- `jhetz/ldap/net/connect.hpp`: `co_await net::connect(ioc, url, options)`
   returns `result<net::transport>`: resolves the host, races the addresses
   with Happy Eyeballs (RFC 8305: families alternate, a new attempt every
   `attempt_delay` = 250 ms or as soon as the previous one fails, first
@@ -335,7 +342,8 @@ itself needs only ICU.
     Clang). `ldapi://` and IPv6 are tested there, IPv6 over `[::1]` and a
     link-local address with a zone. CI builds with GCC 16 and Clang 23
     (libstdc++ 16).
-  - `mr` holds the transport's own block and name.
+  - The transport's own block and name come from the default memory
+    resource current when it is made (also for `transport::wrap`).
   - `ldapi://` connects to the Unix socket named by the host part, which
     must fit in `sockaddr_un`; on Windows (AF_UNIX, code-only) a path
     outside the ANSI code page may not reach the right file. `connect()`
@@ -454,7 +462,7 @@ itself needs only ICU.
   - `jhetz/ldap/transaction.hpp`: `ldap::transaction` and
     `commit_result` (RFC 5805, below).
 
-   `co_await ldap::connect(ioc, url, connection_options, mr)`
+   `co_await ldap::connect(ioc, url, connection_options)`
   wraps `net::connect` (`connection_options`: connect `timeout`, `tls`,
   `tcp_no_delay`, `max_message_size` (16 MiB by default), `max_elements`
   (1,000,000 decoded strings per response by default),
@@ -470,7 +478,7 @@ itself needs only ICU.
   `ldap::connect(ioc, "ldaps://ldap.example.org")`: it is parsed before
   connecting and a bad one fails with `url::parse`'s `invalid_url`. A
   connection can also be built on any `net::transport` with
-  `connection(ioc, transport, options, mr)`.
+  `connection(ioc, transport, options)`.
   Binds and StartTLS (`simple_bind`, `sasl_bind`, `start_tls`) return
   `task<result<connection>>`: a copy of the handle on success, another
   handle on the same session (`.and_then` chains on it), the error alone
@@ -599,8 +607,17 @@ itself needs only ICU.
   the strand and may be freed on another thread, so the resource must
   allow that (the default resource, `std::pmr::synchronized_pool_resource`,
   or an arena that frees nothing until the search ends). The connection's
-  own state lives on the resource given to `connect()` or the
-  constructor, of whose `connection_options` only `max_message_size` and
+  own state (its buffers, each request's encoded PDU, non-search answers,
+  stream, paged search and transaction state) comes from the default
+  memory resource current when the connection is made, which must stay
+  installed and alive until the io_context's work for the connection is
+  done; to pool it, install a pool as the default resource (a
+  `std::pmr::synchronized_pool_resource` unless one thread runs the
+  io_context). Breaking (0.4): `connect()`, the constructor,
+  `ldap::client`, the sync facade, `net::connect` and `transport::wrap`
+  took a memory resource for it; it served no allocation the default
+  resource cannot, and a monotonic or unsynchronized one broke them. Of the
+  constructor's `connection_options` only `max_message_size` and
   `operation_timeout` apply.
   Lifetime: the last handle's destruction closes the transport without an
   UnbindRequest (`co_await unbind()` first for a clean shutdown); a moved-from
@@ -735,7 +752,11 @@ itself needs only ICU.
   leaves it open (await every update first). One destroyed while the server
   may still hold it (open, or a commit / abort whose End Transaction got no
   answer: stopped before sending, or given up on) queues an End
-  Transaction (abort) without waiting. From a sync facade, call the
+  Transaction (abort) without waiting. Its operations' tasks hold its
+  state: one suspended when the transaction is destroyed still completes
+  with its answer, and one not started yet fails with
+  `std::errc::invalid_argument` ("the transaction was destroyed"),
+  sending nothing. From a sync facade, call the
   non-members with `ldap::sync::run(c, [](ldap::connection &a) { return
   ldap::start_transaction(a); })`. The static
   `sync::transaction::begin(sync::connection &, extended_controls = {})`
@@ -1166,7 +1187,7 @@ itself needs only ICU.
   3876: `.values_return_filter`, one `ldap::filter` per item; and, or, not
   and dnAttributes, which RFC 3876 excludes, fail with invalid_filter when
   encoded; `parse_values_return_filter("((mail=*)(cn=x))")` reads the RFC
-  3876 string form), `virtual_list_view` (draft-ietf-ldapext-ldapv3-vlv-09:
+  3876 string form into a `std::vector<filter>` on the default resource), `virtual_list_view` (draft-ietf-ldapext-ldapv3-vlv-09:
   `.before_count`, `.after_count`, `.target` = `vlv_by_offset{.offset,
   .content_count}` or `vlv_greater_than_or_equal{.value}`, `.context_id`;
   needs a `server_side_sort` on the same search, else encode_error before
@@ -1440,7 +1461,7 @@ itself needs only ICU.
   the reader uses: wait for one complete PDU without decoding it, then read
   only its message id and operation tag.
 - `jhetz/ldap/sync.hpp` (#12): `ldap::sync::connection`, the blocking facade.
-  `ldap::sync::connect(url | string_view, connection_options = {}, mr)`
+  `ldap::sync::connect(url | string_view, connection_options = {})`
   -> `result<sync::connection>` is the only way to open one (as
   `ldap::connect`, without an io_context); reconnecting is
   `c = sync::connect(...)`. A connected one owns an io_context and an I/O
@@ -1636,8 +1657,9 @@ itself needs only ICU.
   / `compare()` (`sync::client` rethrows it), the chase's referred
   connections closed and the lease returned.
   Lifetime: the io_context must outlive the client and its leases, the
-  memory resource the work left on the io_context (until `run()`
-  returns), the observer the client or its `close()`. The observer, the
+  default memory resource the client's connections were made with the work
+  left on the io_context (until `run()` returns), the observer the client
+  or its `close()`. The observer, the
   authorizer and `session_setup` run on the client's strand;
   `session_setup` is copied into each attempt and may run concurrently
   for several connections. A connection leaving the pool after
@@ -1649,7 +1671,7 @@ itself needs only ICU.
   temporary precondition of the connection.hpp entry's "Threading" above
   (no thread still inside `run()`).
 - `jhetz/ldap/sync.hpp` (3pf.5): `ldap::sync::client`, the blocking facade
-  over `ldap::client`. `sync::client(client_options, mr)` owns an
+  over `ldap::client`. `sync::client(client_options)` owns an
   io_context and an I/O thread, where the `ldap::client` lives (session
   setup and observer hooks run there). `acquire() -> result<sync::lease>`
   and `acquire_exclusive() -> result<sync::exclusive_lease>`; a
@@ -2012,10 +2034,33 @@ unless a resource is given.
   resource, such as a per-response `std::pmr::monotonic_buffer_resource`,
   must not outlive it. A plain copy uses the default resource, so copying out
   is always safe.
-- `ldap::error` holds `std::pmr` strings but is not allocator-aware: errors
-  are always built on the default resource, never in a caller's arena, even
-  when decoding into one fails, because they outlive the operation (they go
-  up the call stack and into logs). Errors are the cold path.
+- A move out of an object on an arena keeps the arena's resource (move
+  construction propagates the allocator); only a copy goes to the default
+  resource, so copy, don't move, what must outlive the arena.
+- `ldap::error` holds plain `std::string`s (`matched_dn`,
+  `diagnostic_message`, `context`, `std::vector<std::string> referrals`) and
+  `message()` returns a `std::string`: errors never use a caller's arena,
+  even when decoding into one fails, because they outlive the operation
+  (they go up the call stack and into logs).
+- The result aggregates (`update_result`, `extended_result`,
+  `compare_result`, `basic_search_result` / `search_result`,
+  `ad::dirsync_result`) have `std::pmr` members but are not
+  allocator-aware: they are returned by value, and a `std::pmr::vector` of
+  them leaves each member on the resource it was built with.
+- The single-argument constructors of the allocator-aware types
+  (`ldap_result(code)`, `control(type)`, `partial_attribute(type)`,
+  `search_result_entry(dn)`, `paged_results(size)`, `sync_info(type)`, ...)
+  have an `(x, alloc)` overload, so `std::pmr::vector<T> v(&arena);
+  v.emplace_back(x)` builds the element on `&arena`; `control` and
+  `sync_done` also take the `memory_resource *` itself (it would otherwise
+  convert to their `bool`). Breaking (0.4): with those overloads, `{}` as
+  the second argument is ambiguous for `ldap_result`, `bind_response`,
+  `extended_response`, `intermediate_response`, `paged_results`,
+  `sort_result`, `sync_info` and `sync_done`: write `std::nullopt`,
+  `std::string_view{}` or the value instead. Constructors with more
+  arguments take no allocator after defaulted ones, so
+  `emplace_back(oid, true)` into a `std::pmr::vector<control>` does not
+  compile: construct the element with its allocator, then move it in.
 - Decoding is tested to allocate only from `decode_options::memory` for every
   sample response (a large entry included), and a builder-made filter plus
   `encode` only from the resource given, with a counting resource and with a
@@ -2026,8 +2071,8 @@ unless a resource is given.
   strings on it; members of allocator-aware types (entry values,
   `extended_result`, the message model) are `std::pmr`; every other
   returned string is `std::string` (`who_am_i()`, `password_modify()`,
-  `start_transaction()`, `sync::transaction::identifier()`). `ldap::error`
-  is the exception (above). Coroutine string parameters are by value
+  `start_transaction()`, `sync::transaction::identifier()`, `ldap::error`).
+  Coroutine string parameters are by value
   (`end_transaction(std::string identifier, commit)`).
 
 LDAP resultCode 0 (success) has no `errc` value: success is the absence of

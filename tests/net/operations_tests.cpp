@@ -1,4 +1,5 @@
 // The operations against the scripted mock server.
+#include "../unit/counting_resource.hpp"
 #include "jhetz/ldap/connection.hpp"
 #include "jhetz/ldap/controls.hpp"
 #include "jhetz/ldap/extended_operations.hpp"
@@ -1288,6 +1289,71 @@ TEST_CASE("operations: a paged search stopped mid-page abandons it, then release
 		check_release(m.log.received[3], m.log.received[0], "page2");
 		CHECK(m.log.received[4] == bind_request_msg(5));
 	}
+}
+
+TEST_CASE("operations: a paged search destroyed while next() is pending", "[net][operations][paged]")
+{
+	// The next() task holds the search's state: suspended, it is woken and
+	// fails; not started, it fails at once. The state goes with the last of
+	// them (ASan checks the use, `counting` the free).
+	counting_resource counting;
+	{
+		const scoped_default_resource scope(&counting);
+		SECTION("suspended mid-page: the page is abandoned, then released")
+		{
+			mock_ldap m;
+			m.serve({ answer({ entry_msg(1, "uid=a,ou=people,dc=example,dc=org", "A"), paged_done(1, "page2") }),
+			  answer({ entry_msg(2, "uid=b,ou=people,dc=example,dc=org", "B") }),
+			  step{},// reads the AbandonRequest
+			  answer({ paged_done(4, "") }),// the release's answer: dropped
+			  answer({ bind_resp(5) }) });
+			auto s = m.run(ldap::search_paged_stream(m.conn, people_search(), 1));
+			REQUIRE(s.has_value());
+			for (int i = 0; i < 2; ++i) {
+				auto e = m.run(s->next());
+				REQUIRE(e.has_value());
+				REQUIRE(e->has_value());
+			}
+			outcome<ldap::result<std::optional<ldap::entry>>> out;
+			spawn(m.ioc, s->next(), out);
+			m.ioc.run_for(std::chrono::milliseconds(20));// suspended: page 2 has no more entries yet
+			m.ioc.restart();
+			REQUIRE_FALSE(out.done());
+			run_on(m.ioc, m.conn.executor(), [&s] { *s = ldap::paged_search{}; });
+			drive_until(m.ioc, [&out] { return out.done(); });
+			REQUIRE_FALSE(out.get().has_value());
+			CHECK(out.get().error().code == ldap::cond::canceled);
+			CHECK(out.get().error().context == "search ou=people,dc=example,dc=org (paged_search destroyed)");
+			CHECK(m.run(bind_admin(m.conn)).has_value());
+			CHECK(m.conn.outstanding_count() == 0);
+			m.check_server();
+			REQUIRE(m.log.received.size() == 5);
+			CHECK(m.log.received[2] == ldap::message{ 3, ldap::abandon_request{ 2 } });
+			check_release(m.log.received[3], m.log.received[0], "page2");
+		}
+		SECTION("made but not started: it fails without I/O")
+		{
+			mock_ldap m;
+			m.serve({ answer({ entry_msg(1, "uid=a,ou=people,dc=example,dc=org", "A"), paged_done(1, "page2") }),
+			  answer({ paged_done(2, "") }),// the release's answer: dropped
+			  answer({ bind_resp(3) }) });
+			auto s = m.run(ldap::search_paged_stream(m.conn, people_search(), 1));
+			REQUIRE(s.has_value());
+			m.ioc.run_for(std::chrono::milliseconds(20));// the first page arrives
+			m.ioc.restart();
+			auto next = s->next();
+			run_on(m.ioc, m.conn.executor(), [&s] { *s = ldap::paged_search{}; });
+			auto e = m.run(std::move(next));
+			REQUIRE_FALSE(e.has_value());
+			CHECK(e.error().code == ldap::cond::canceled);
+			CHECK(m.run(bind_admin(m.conn)).has_value());
+			CHECK(m.conn.outstanding_count() == 0);
+			m.check_server();
+			REQUIRE(m.log.received.size() == 3);
+			check_release(m.log.received[1], m.log.received[0], "page2");
+		}
+	}
+	CHECK(counting.outstanding_count() == 0);
 }
 
 TEST_CASE("operations: a paged search that ended sends no release", "[net][operations][paged]")
