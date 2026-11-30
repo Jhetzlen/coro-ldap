@@ -41,7 +41,10 @@ struct ldap_result
 
 	ldap_result() = default;
 	explicit ldap_result(const allocator_type &alloc) : matched_dn(alloc), diagnostic_message(alloc), referral(alloc) {}
-	explicit ldap_result(std::int32_t result_code_) : ldap_result(result_code_, {}) {}
+	explicit ldap_result(std::int32_t result_code_) : result_code(result_code_) {}
+	ldap_result(std::int32_t result_code_, const allocator_type &alloc)
+	  : result_code(result_code_), matched_dn(alloc), diagnostic_message(alloc), referral(alloc)
+	{}
 	ldap_result(std::int32_t result_code_,
 	  std::string_view matched_dn_,
 	  std::string_view diagnostic_message_ = {},
@@ -52,7 +55,7 @@ struct ldap_result
 	ldap_result(const ldap_result &other, const allocator_type &alloc);
 	ldap_result(ldap_result &&other, const allocator_type &alloc);
 	auto operator=(const ldap_result &) -> ldap_result & = default;
-	auto operator=(ldap_result &&) -> ldap_result & = default;
+	auto operator=(ldap_result &&other) -> ldap_result &;
 	~ldap_result() = default;
 
 	[[nodiscard]] auto get_allocator() const noexcept -> allocator_type { return matched_dn.get_allocator(); }
@@ -78,7 +81,10 @@ struct control
 
 	control() = default;
 	explicit control(const allocator_type &alloc) : type(alloc) {}
-	explicit control(std::string_view type_) : control(type_, false) {}
+	explicit control(std::string_view type_) : type(type_) {}
+	control(std::string_view type_, const allocator_type &alloc) : type(type_, alloc) {}
+	// A resource pointer would otherwise convert to the criticality (bool).
+	control(std::string_view type_, std::pmr::memory_resource *mr) : control(type_, allocator_type(mr)) {}
 	control(std::string_view type_,
 	  bool criticality_,
 	  std::optional<std::string_view> value_ = {},
@@ -111,7 +117,8 @@ struct partial_attribute
 
 	partial_attribute() = default;
 	explicit partial_attribute(const allocator_type &alloc) : type(alloc), values(alloc) {}
-	explicit partial_attribute(std::string_view type_) : partial_attribute(type_, {}) {}
+	explicit partial_attribute(std::string_view type_) : type(type_) {}
+	partial_attribute(std::string_view type_, const allocator_type &alloc) : type(type_, alloc), values(alloc) {}
 	partial_attribute(std::string_view type_,
 	  std::initializer_list<std::string_view> values_,
 	  const allocator_type &alloc = {});
@@ -135,7 +142,7 @@ struct partial_attribute
 	  : type(std::move(other.type), alloc), values(std::move(other.values), alloc)
 	{}
 	auto operator=(const partial_attribute &) -> partial_attribute & = default;
-	auto operator=(partial_attribute &&) -> partial_attribute & = default;
+	auto operator=(partial_attribute &&other) -> partial_attribute &;
 	~partial_attribute() = default;
 
 	[[nodiscard]] auto get_allocator() const noexcept -> allocator_type { return type.get_allocator(); }
@@ -261,7 +268,8 @@ struct bind_response
 
 	bind_response() = default;
 	explicit bind_response(const allocator_type &alloc) : result(alloc) {}
-	explicit bind_response(const ldap_result &result_) : bind_response(result_, {}) {}
+	explicit bind_response(const ldap_result &result_) : result(result_) {}
+	bind_response(const ldap_result &result_, const allocator_type &alloc) : result(result_, alloc) {}
 	bind_response(const ldap_result &result_,
 	  std::optional<std::string_view> server_sasl_creds_,
 	  const allocator_type &alloc = {});
@@ -327,7 +335,10 @@ struct search_result_entry
 
 	search_result_entry() = default;
 	explicit search_result_entry(const allocator_type &alloc) : object_name(alloc), attributes(alloc) {}
-	explicit search_result_entry(std::string_view object_name_) : search_result_entry(object_name_, {}) {}
+	explicit search_result_entry(std::string_view object_name_) : object_name(object_name_) {}
+	search_result_entry(std::string_view object_name_, const allocator_type &alloc)
+	  : object_name(object_name_, alloc), attributes(alloc)
+	{}
 	search_result_entry(std::string_view object_name_,
 	  std::initializer_list<partial_attribute> attributes_,
 	  const allocator_type &alloc = {})
@@ -513,7 +524,8 @@ struct extended_response
 
 	extended_response() = default;
 	explicit extended_response(const allocator_type &alloc) : result(alloc) {}
-	explicit extended_response(const ldap_result &result_) : extended_response(result_, {}) {}
+	explicit extended_response(const ldap_result &result_) : result(result_) {}
+	extended_response(const ldap_result &result_, const allocator_type &alloc) : result(result_, alloc) {}
 	extended_response(const ldap_result &result_,
 	  std::optional<std::string_view> response_name_,
 	  std::optional<std::string_view> response_value_ = {},
@@ -544,7 +556,10 @@ struct intermediate_response
 	intermediate_response() = default;
 	explicit intermediate_response(const allocator_type &alloc) : alloc_(alloc) {}
 	explicit intermediate_response(std::optional<std::string_view> response_name_)
-	  : intermediate_response(response_name_, {})
+	  : intermediate_response(response_name_, std::nullopt, allocator_type{})
+	{}
+	intermediate_response(std::optional<std::string_view> response_name_, const allocator_type &alloc)
+	  : intermediate_response(response_name_, std::nullopt, alloc)
 	{}
 	intermediate_response(std::optional<std::string_view> response_name_,
 	  std::optional<std::string_view> response_value_,
@@ -636,7 +651,7 @@ struct decode_options
 	std::size_t max_depth = ber::reader::default_max_depth;
 	// Strings one message may decode to; more fail with message_too_large.
 	std::size_t max_elements = default_max_elements;
-	// Everything the decoded message owns; errors use the default resource.
+	// Everything the decoded message owns; errors are plain std::string.
 	std::pmr::memory_resource *memory = std::pmr::get_default_resource();
 };
 
@@ -668,7 +683,8 @@ struct paged_results
 
 	paged_results() = default;
 	explicit paged_results(const allocator_type &alloc) : cookie(alloc) {}
-	explicit paged_results(std::int32_t size_) : paged_results(size_, {}) {}
+	explicit paged_results(std::int32_t size_) : size(size_) {}
+	paged_results(std::int32_t size_, const allocator_type &alloc) : size(size_), cookie(alloc) {}
 	paged_results(std::int32_t size_, std::string_view cookie_, const allocator_type &alloc = {})
 	  : size(size_), cookie(cookie_, alloc)
 	{}
@@ -710,7 +726,8 @@ struct sort_result
 
 	sort_result() = default;
 	explicit sort_result(const allocator_type &alloc) : attribute_type(alloc) {}
-	explicit sort_result(std::int32_t code_) : sort_result(code_, {}) {}
+	explicit sort_result(std::int32_t code_) : result_code(code_) {}
+	sort_result(std::int32_t code_, const allocator_type &alloc) : result_code(code_), attribute_type(alloc) {}
 	sort_result(std::int32_t code_, std::string_view attribute_type_, const allocator_type &alloc = {})
 	  : result_code(code_), attribute_type(attribute_type_, alloc)
 	{}
@@ -834,6 +851,7 @@ struct update_controls
 	update_controls() = default;
 	explicit update_controls(const allocator_type &alloc) : controls(alloc) {}
 	explicit update_controls(std::int32_t message_id_) : message_id(message_id_) {}
+	update_controls(std::int32_t message_id_, const allocator_type &alloc) : message_id(message_id_), controls(alloc) {}
 	update_controls(std::int32_t message_id_,
 	  std::initializer_list<control> controls_,
 	  const allocator_type &alloc = {})
@@ -869,6 +887,9 @@ struct end_transaction_response
 	end_transaction_response() = default;
 	explicit end_transaction_response(const allocator_type &alloc) : updates_controls(alloc) {}
 	explicit end_transaction_response(std::optional<std::int32_t> message_id_) : message_id(message_id_) {}
+	end_transaction_response(std::optional<std::int32_t> message_id_, const allocator_type &alloc)
+	  : message_id(message_id_), updates_controls(alloc)
+	{}
 	end_transaction_response(std::optional<std::int32_t> message_id_,
 	  std::initializer_list<update_controls> updates_controls_,
 	  const allocator_type &alloc = {})

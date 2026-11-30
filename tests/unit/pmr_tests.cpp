@@ -2,10 +2,12 @@
 // allocated from it. Checked with a counting default resource, and with a
 // null default resource and a null-upstream arena.
 #include "counting_resource.hpp"
+#include "jhetz/ldap/content_sync.hpp"
 #include "jhetz/ldap/dn.hpp"
 #include "jhetz/ldap/entry.hpp"
 #include "jhetz/ldap/message.hpp"
 #include "jhetz/ldap/testing/server_codec.hpp"
+#include "jhetz/ldap/url.hpp"
 #include "sample_messages.hpp"
 #include "test_util.hpp"
 
@@ -132,17 +134,17 @@ TEST_CASE("errors never live in the caller's arena", "[pmr][message][error]")
 	options.memory = &arena;
 	const auto bytes = ldap::test::from_hex("3003020101");// no protocolOp
 	auto r = ldap::testing::decode(bytes, options);
+	// The error is built although the arena is full: its strings are std::string.
 	REQUIRE_FALSE(r);
-	CHECK(r.error().context.get_allocator().resource() == std::pmr::get_default_resource());
+	CHECK_FALSE(r.error().context.empty());
 	CHECK(r.error().code == ldap::client_errc::decode_error);
 
-	// to_error() of a result in an arena: on the default resource too.
+	// to_error() of a result in an arena: plain std:: copies.
 	ldap::ldap_result in_arena(ldap::ldap_result{ 32, "dc=example,dc=org", "no such entry", { "ldap://x/" } }, &arena);
 	const auto e = in_arena.to_error("ctx");
-	CHECK(e.diagnostic_message.get_allocator().resource() == std::pmr::get_default_resource());
-	CHECK(e.matched_dn.get_allocator().resource() == std::pmr::get_default_resource());
-	CHECK(e.referrals.get_allocator().resource() == std::pmr::get_default_resource());
-	CHECK(e.referrals[0].get_allocator().resource() == std::pmr::get_default_resource());
+	CHECK(e.diagnostic_message == "no such entry");
+	CHECK(e.matched_dn == "dc=example,dc=org");
+	CHECK(e.referrals == std::vector<std::string>{ "ldap://x/" });
 }
 
 TEST_CASE("a builder-made filter and an encoding allocate only from the given resource", "[pmr][filter]")
@@ -348,4 +350,23 @@ TEST_CASE("copies of arena objects go to the default resource", "[pmr]")
 	CHECK(d_copy->to_string() == "cn=a value that is long enough,dc=example,dc=org");
 	CHECK(f_copy->to_string() == "(cn=a value that is long enough*)");
 	CHECK(*m_copy == ldap::test::sample_messages()[12]);
+}
+
+TEST_CASE("a memory_resource pointer is an allocator, not a bool", "[pmr][message]")
+{
+	counting_resource arena;
+	const ldap::control c("1.2.840.113556.1.4.319-and-some-more", &arena);
+	CHECK_FALSE(c.criticality);
+	CHECK(c.get_allocator().resource() == &arena);
+	const ldap::sync_done d(std::string_view("a cookie long enough for the heap"), &arena);
+	CHECK_FALSE(d.refresh_deletes);
+	CHECK(d.get_allocator().resource() == &arena);
+}
+
+TEST_CASE("url::parse_list takes a braced list", "[pmr][url]")
+{
+	counting_resource arena;
+	const auto urls = ldap::url::parse_list({ "ldap://a.example.org", "not a url", "ldaps://b.example.org" }, &arena);
+	REQUIRE(urls.size() == 2);
+	CHECK(urls.get_allocator().resource() == &arena);
 }

@@ -5,14 +5,23 @@
 #include <cerrno>
 #include <cstddef>
 #include <iterator>
+#include <memory_resource>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
 namespace ldap = jhetz::ldap;
+
+// error's strings are plain std::string: no polymorphic_allocator per member.
+static_assert(std::is_same_v<decltype(ldap::error::context), std::string>);
+static_assert(std::is_same_v<decltype(ldap::error::referrals), std::vector<std::string>>);
+static_assert(std::is_same_v<decltype(std::declval<const ldap::error &>().message()), std::string>);
+static_assert(sizeof(ldap::error)
+			  < sizeof(std::error_code) + (3 * sizeof(std::pmr::string)) + sizeof(std::pmr::vector<std::pmr::string>));
 
 // All 38 non-success resultCodes of RFC 4511 section 4.1.9 / Appendix A, plus
 // assertionFailed (122, RFC 4528) and e-syncRefreshRequired (4096, RFC 4533).

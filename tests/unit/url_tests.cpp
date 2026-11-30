@@ -672,10 +672,10 @@ TEST_CASE("server URLs: parse_servers", "[url]")
 	REQUIRE(none.has_value());
 	CHECK(none->empty());
 
-	std::pmr::monotonic_buffer_resource arena;
-	auto on_arena = ldap::url::parse_servers({ "ldap://a.example.org" }, &arena);
-	REQUIRE(on_arena.has_value());
-	CHECK((*on_arena)[0].get_allocator().resource() == &arena);
+	// std::vector of urls: on the default resource.
+	auto defaulted = ldap::url::parse_servers({ "ldap://a.example.org" });
+	REQUIRE(defaulted.has_value());
+	CHECK((*defaulted)[0].get_allocator().resource() == std::pmr::get_default_resource());
 }
 
 TEST_CASE("server URLs: the compile-time checked literal", "[url]")

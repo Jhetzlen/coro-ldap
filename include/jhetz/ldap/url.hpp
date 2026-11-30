@@ -14,6 +14,7 @@
 #include <memory_resource>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -347,16 +348,16 @@ class url
 	// parse(), then check_server().
 	[[nodiscard]] static auto parse_server(std::string_view text,
 	  std::pmr::memory_resource *mr = std::pmr::get_default_resource()) -> result<url>;
-	// parse_server() on each text; the context names the failing index.
+	// parse_server() on each text, on the default resource; the context
+	// names the failing index.
 	template<std::ranges::input_range R>
 		requires std::convertible_to<std::ranges::range_reference_t<const R>, std::string_view>
-	[[nodiscard]] static auto parse_servers(const R &texts,
-	  std::pmr::memory_resource *mr = std::pmr::get_default_resource()) -> result<std::vector<url>>
+	[[nodiscard]] static auto parse_servers(const R &texts) -> result<std::vector<url>>
 	{
 		std::vector<url> out;
 		std::size_t index = 0;
 		for (const auto &text : texts) {
-			auto u = parse_server(std::string_view(text), mr);
+			auto u = parse_server(std::string_view(text));
 			if (!u) {
 				return std::unexpected(detail::server_list_error(std::move(u.error()), index));
 			}
@@ -365,10 +366,9 @@ class url
 		}
 		return out;
 	}
-	[[nodiscard]] static auto parse_servers(std::initializer_list<std::string_view> texts,
-	  std::pmr::memory_resource *mr = std::pmr::get_default_resource()) -> result<std::vector<url>>
+	[[nodiscard]] static auto parse_servers(std::initializer_list<std::string_view> texts) -> result<std::vector<url>>
 	{
-		return parse_servers<std::initializer_list<std::string_view>>(texts, mr);
+		return parse_servers<std::initializer_list<std::string_view>>(texts);
 	}
 	// A server URL from its parts, without parsing text: `host` decoded (a
 	// name, IPv4, IPv6 without brackets, or the ldapi socket path);
@@ -377,9 +377,27 @@ class url
 	  std::string_view host,
 	  std::optional<std::uint16_t> port = std::nullopt,
 	  std::pmr::memory_resource *mr = std::pmr::get_default_resource()) -> result<url>;
-	// The valid LDAP URLs among `uris`, in order.
-	[[nodiscard]] static auto parse_list(const std::pmr::vector<std::pmr::string> &uris,
-	  std::pmr::memory_resource *mr = std::pmr::get_default_resource()) -> std::pmr::vector<url>;
+	// The valid LDAP URLs among `uris` (any range of strings: a reference's
+	// string_list, an error's referrals), in order.
+	template<std::ranges::input_range R>
+		requires std::convertible_to<std::ranges::range_reference_t<const R>, std::string_view>
+	[[nodiscard]] static auto parse_list(const R &uris,
+	  std::pmr::memory_resource *mr = std::pmr::get_default_resource()) -> std::pmr::vector<url>
+	{
+		std::pmr::vector<url> out(mr);
+		for (const auto &u : uris) {
+			if (auto parsed = parse(std::string_view(u), mr)) {
+				out.push_back(std::move(*parsed));
+			}
+		}
+		return out;
+	}
+	// A braced list, which the template cannot deduce.
+	[[nodiscard]] static auto parse_list(std::initializer_list<std::string_view> uris,
+	  std::pmr::memory_resource *mr = std::pmr::get_default_resource()) -> std::pmr::vector<url>
+	{
+		return parse_list(std::span(uris.begin(), uris.size()), mr);
+	}
 
 	// Canonical RFC 4516 text; parse(to_string()) == *this.
 	[[nodiscard]] auto to_string(std::pmr::memory_resource *mr = std::pmr::get_default_resource()) const

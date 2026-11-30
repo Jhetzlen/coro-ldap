@@ -1564,7 +1564,7 @@ TEST_CASE("integration: concurrent paged searches with and without sorting", "[i
 		  "pinned slapd sssvlv bug (coro-ldap-seo): if this fails slapd fixed it; update search_paged notes, "
 		  "docs/API.md, this section");
 		auto a2 = uid_page_by_hand(ioc, c, hundred_users(0, true), { .page_size = 20, .cookie = a1->cookie });
-		INFO((a2.has_value() ? std::pmr::string{} : a2.error().message()));
+		INFO((a2.has_value() ? std::string{} : a2.error().message()));
 		REQUIRE(a2.has_value());
 		CHECK(a2->uids == descending_uids(1, 20, 20));
 	}

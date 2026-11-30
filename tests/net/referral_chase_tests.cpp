@@ -739,7 +739,7 @@ TEST_CASE("chase_search: referral results", "[net][referral]")
 		auto r = w.run(ldap::chase_search(w.origin.conn, search(), w.connector()));
 		REQUIRE_FALSE(r.has_value());
 		CHECK(r.error().code == errc::referral);
-		CHECK(r.error().referrals == std::pmr::vector<std::pmr::string>{ "ldap://a.example" });
+		CHECK(r.error().referrals == std::vector<std::string>{ "ldap://a.example" });
 		CHECK(w.asked.size() == 1);
 	}
 	SECTION("over max_targets: the referral's other URIs are not looked at")

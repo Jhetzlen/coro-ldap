@@ -16,11 +16,14 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstddef>
+#include <cstdint>
+#include <memory>
 #include <memory_resource>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -392,4 +395,77 @@ TEST_CASE("value semantics: intermediate", "[value_semantics][message]")
 	check_value_semantics(
 	  ldap::intermediate{ ldap::intermediate_response{ "1.3.6.1.4.1.4203.1.9.1.4", long_value }, { sample_control() } },
 	  [](const ldap::intermediate &x) { return resources{ mr(x.response_value.value()), mr(x.controls.at(0).type) }; });
+}
+
+// Meaningful with libstdc++, whose string and vector move assignments empty
+// themselves on a self-move; MSVC's guard themselves, so there this passes
+// with or without the types' own guards.
+TEST_CASE("value semantics: self-move of the message model", "[value_semantics][message]")
+{
+	check_self_move(sample_result());
+	check_self_move(sample_control());
+	check_self_move(ldap::partial_attribute{ "a-long-attribute-type", { long_value, "another long value" } });
+	check_self_move(ldap::bind_response{ sample_result(), "server-sasl-credentials-long-enough" });
+	check_self_move(ldap::extended_response{ sample_result(), ldap::notice_of_disconnection_oid, long_value });
+	check_self_move(ldap::intermediate_response{ "1.3.6.1.4.1.4203.1.9.1.4", long_value });
+	check_self_move(ldap::message{
+	  7, ldap::search_result_entry{ long_dn, { { "a-long-attribute-type", { long_value } } } }, { sample_control() } });
+}
+
+namespace {
+
+// uses-allocator construction from the single-argument constructor: the
+// element is built on the vector's resource.
+template<class T, class Arg> void check_emplace_on_resource(const Arg &arg)
+{
+	static_assert(std::uses_allocator_v<T, std::pmr::polymorphic_allocator<T>>);
+	static_assert(std::is_constructible_v<T, const Arg &, const typename T::allocator_type &>);
+	counting_resource res;
+	std::pmr::vector<T> v(&res);
+	v.emplace_back(arg);
+	REQUIRE(v.size() == 1);
+	CHECK(v.front().get_allocator().resource() == &res);
+	CHECK(v.front() == T(arg));
+}
+
+}// namespace
+
+TEST_CASE("value semantics: emplace_back with the single-argument constructors", "[value_semantics][pmr]")
+{
+	check_emplace_on_resource<ldap::ldap_result>(std::int32_t{ 32 });
+	check_emplace_on_resource<ldap::control>(std::string_view("1.2.840.113556.1.4.319"));
+	check_emplace_on_resource<ldap::partial_attribute>(std::string_view("a-long-attribute-type"));
+	check_emplace_on_resource<ldap::bind_response>(sample_result());
+	check_emplace_on_resource<ldap::search_result_entry>(long_dn);
+	check_emplace_on_resource<ldap::extended_response>(sample_result());
+	check_emplace_on_resource<ldap::intermediate_response>(std::optional<std::string_view>("1.3.6.1.4.1.4203.1.9.1.4"));
+	check_emplace_on_resource<ldap::paged_results>(std::int32_t{ 500 });
+	check_emplace_on_resource<ldap::sort_result>(std::int32_t{ 16 });
+	check_emplace_on_resource<ldap::update_controls>(std::int32_t{ 7 });
+	check_emplace_on_resource<ldap::end_transaction_response>(std::optional<std::int32_t>(9));
+	check_emplace_on_resource<ldap::sync_info>(ldap::sync_info_type::refresh_delete);
+	check_emplace_on_resource<ldap::sync_done>(std::optional<std::string_view>(long_value));
+
+	// The literal forms a caller writes.
+	counting_resource res;
+	std::pmr::vector<ldap::partial_attribute> attributes(&res);
+	attributes.emplace_back("cn");
+	CHECK(attributes.back().type == "cn");
+	CHECK(attributes.back().get_allocator().resource() == &res);
+	std::pmr::vector<ldap::control> controls(&res);
+	controls.emplace_back(ldap::paged_results_oid);
+	CHECK(controls.back().get_allocator().resource() == &res);
+	CHECK_FALSE(controls.back().criticality);
+	std::pmr::vector<ldap::ldap_result> results(&res);
+	results.emplace_back(0);
+	CHECK(results.back().get_allocator().resource() == &res);
+	CHECK(results.back().is_success());
+
+	// Members on the given resource, nothing taken from it.
+	const ldap::paged_results paged(500, ldap::paged_results::allocator_type(&res));
+	CHECK(paged.size == 500);
+	CHECK(paged.cookie.get_allocator().resource() == &res);
+	const ldap::ldap_result result(49, ldap::ldap_result::allocator_type(&res));
+	CHECK(result.result_code == 49);
+	CHECK(result.referral.get_allocator().resource() == &res);
 }

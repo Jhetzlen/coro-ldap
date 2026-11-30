@@ -219,7 +219,8 @@ TEST_CASE("connection: search result errors", "[net][connection]")
 	auto referral = m.run(m.conn.search({ .base = ldap::dn{ "ou=missing,dc=example,dc=org" } }));
 	REQUIRE_FALSE(referral.has_value());
 	CHECK(referral.error().code == errc::referral);
-	CHECK(referral.error().referrals == ldap::string_list{ "ldap://b.example.org/ou=missing,dc=example,dc=org" });
+	CHECK(
+	  referral.error().referrals == std::vector<std::string>{ "ldap://b.example.org/ou=missing,dc=example,dc=org" });
 	CHECK(referral.error().matched_dn.empty());
 
 	// Still usable.

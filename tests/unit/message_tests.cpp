@@ -464,7 +464,7 @@ TEST_CASE("ldap_result::to_error", "[message][error]")
 		CHECK(e.code == ldap::errc::no_such_object);
 		CHECK(e.diagnostic_message == "no such entry");
 		CHECK(e.matched_dn == "dc=example,dc=org");
-		CHECK(e.referrals == ldap::string_list{ "ldap://a.example.org/", "ldap://b.example.org/" });
+		CHECK(e.referrals == std::vector<std::string>{ "ldap://a.example.org/", "ldap://b.example.org/" });
 		CHECK(e.context == "search ou=people");
 		CHECK(e.message()
 		  == "search ou=people: no such object [ldap.result:32]; server: no such entry; matched DN: dc=example,dc=org; "

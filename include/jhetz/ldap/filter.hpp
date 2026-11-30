@@ -207,7 +207,13 @@ class filter::child_iterator
 	std::uint32_t i_ = filter::npos;
 };
 
-// A borrowed view: its iterators point into the filter.
+// A borrowed view, with std::span's contract: its iterators point into the
+// filter, not into the range, so they outlive the range but not the filter.
+// An iterator an algorithm returns from a temporary filter's range dangles
+// (std::ranges::find(filter::parse(t)->root().children(), ...)). So does a
+// range-for over one where the compiler does not extend the temporary's
+// lifetime (P2718: GCC 15 and Clang 19 do, MSVC 19.4x does not): bind the
+// filter to a variable first.
 class filter::child_range : public std::ranges::view_interface<filter::child_range>
 {
   public:

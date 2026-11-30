@@ -3082,7 +3082,7 @@ TEST_CASE("client: when write forwarders do not retry", "[net][client][write][re
 		auto r = finish(f.ioc, f.pool->modify({ .object = jdoe_dn() }));
 		REQUIRE_FALSE(r.has_value());
 		CHECK(r.error().code == ldap::errc::referral);
-		CHECK(r.error().referrals == ldap::string_list{ uri });
+		CHECK(r.error().referrals == std::vector<std::string>{ std::string(uri) });
 		CHECK(b.accepted() == 0);
 		CHECK(a.accepted() == 1);
 		CHECK(f.obs.events == std::vector<std::string>{ "connect " + text(a.url()) + " ok" });

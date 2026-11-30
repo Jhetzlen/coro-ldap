@@ -67,8 +67,7 @@ namespace {
 	using detail::clock;
 	using detail::deadline_t;
 
-	// Contexts are built as std::string (cold path) and copied into the
-	// error, which lives on the default resource.
+	// Contexts are built as std::string (cold path), as the error's own.
 	auto str(std::string_view s) -> std::string { return std::string(s); }
 
 	auto to_text(const corosio::endpoint &ep) -> std::string

@@ -142,7 +142,13 @@ The CMake target `jhetz::ldap_core` (no networking, ICU only).
   which returns `result<filter>` (malformed text fails there, with
   `invalid_filter`). `encode_filter` writes BER straight from the tree;
   `to_string()` prints canonical RFC 4515 text for logs; `root()` gives a
-  read-only view of the nodes. Equality compares trees. `&&`, `||` and `!`
+  read-only view of the nodes. `children()` and `any()` are borrowed
+  ranges with `std::span`'s contract: their iterators point into the
+  filter, not the range, so an algorithm's iterator into a temporary
+  filter dangles (`std::ranges::find(filter::parse(t)->root().children(),
+  ...)`), and so does a range-for over one unless the compiler extends the
+  temporary's lifetime (C++23's P2718: GCC 15+ and Clang 19+ do, MSVC
+  19.4x does not): bind the filter to a variable first. Equality compares trees. `&&`, `||` and `!`
   only add nodes (AND / OR chains are flattened), so combining parsed
   filters cannot change their meaning. Filters nest at most
   `max_filter_depth` (24) levels and have at most `max_filter_elements`
@@ -255,9 +261,9 @@ The CMake target `jhetz::ldap_core` (no networking, ICU only).
   Absent and empty DN / scope / filter stay distinct, as referrals need.
   Server URLs: `check_server()` (non-empty host without control
   characters, UTF-8 except for an ldapi path, no critical extension, no DN, attributes, scope or filter;
-  an empty DN is allowed), `parse_server(text, mr)`, `parse_servers(texts,
-  mr) -> result<std::vector<url>>` (any range of strings or a braced list;
-  the context names the failing index, `servers[1]`), `url::server(scheme,
+  an empty DN is allowed), `parse_server(text, mr)`, `parse_servers(texts)
+  -> result<std::vector<url>>` (any range of strings or a braced list, on
+  the default resource; the context names the failing index, `servers[1]`), `url::server(scheme,
   host, port = nullopt, mr)` (a server URL from its parts, no text parsed:
   `host` is taken decoded, as `host()` returns it, so a `%` or `/` in it
   stays part of the host; an IPv6 address without brackets, an optional
@@ -273,7 +279,8 @@ The CMake target `jhetz::ldap_core` (no networking, ICU only).
   decoded; errors are `invalid_url` with the reason and offset. Comparison
   is syntactic on the decoded parts (hosts exactly, the DN with dn's
   equality, the filter as a tree), and `to_string()` is canonical.
-  `parse_list(uris)` keeps only the valid LDAP URLs (servers may send any
+  `parse_list(uris, mr)` (any range of strings: a reference's `uris`, an
+  error's `referrals`) keeps only the valid LDAP URLs (servers may send any
   scheme).
 - `jhetz/ldap/referral.hpp`: `referred_request(url, request)`, the request
   that progresses an operation at a referral's target (RFC 4511 section
@@ -1180,7 +1187,7 @@ itself needs only ICU.
   3876: `.values_return_filter`, one `ldap::filter` per item; and, or, not
   and dnAttributes, which RFC 3876 excludes, fail with invalid_filter when
   encoded; `parse_values_return_filter("((mail=*)(cn=x))")` reads the RFC
-  3876 string form), `virtual_list_view` (draft-ietf-ldapext-ldapv3-vlv-09:
+  3876 string form into a `std::vector<filter>` on the default resource), `virtual_list_view` (draft-ietf-ldapext-ldapv3-vlv-09:
   `.before_count`, `.after_count`, `.target` = `vlv_by_offset{.offset,
   .content_count}` or `vlv_greater_than_or_equal{.value}`, `.context_id`;
   needs a `server_side_sort` on the same search, else encode_error before
@@ -2027,10 +2034,33 @@ unless a resource is given.
   resource, such as a per-response `std::pmr::monotonic_buffer_resource`,
   must not outlive it. A plain copy uses the default resource, so copying out
   is always safe.
-- `ldap::error` holds `std::pmr` strings but is not allocator-aware: errors
-  are always built on the default resource, never in a caller's arena, even
-  when decoding into one fails, because they outlive the operation (they go
-  up the call stack and into logs). Errors are the cold path.
+- A move out of an object on an arena keeps the arena's resource (move
+  construction propagates the allocator); only a copy goes to the default
+  resource, so copy, don't move, what must outlive the arena.
+- `ldap::error` holds plain `std::string`s (`matched_dn`,
+  `diagnostic_message`, `context`, `std::vector<std::string> referrals`) and
+  `message()` returns a `std::string`: errors never use a caller's arena,
+  even when decoding into one fails, because they outlive the operation
+  (they go up the call stack and into logs).
+- The result aggregates (`update_result`, `extended_result`,
+  `compare_result`, `basic_search_result` / `search_result`,
+  `ad::dirsync_result`) have `std::pmr` members but are not
+  allocator-aware: they are returned by value, and a `std::pmr::vector` of
+  them leaves each member on the resource it was built with.
+- The single-argument constructors of the allocator-aware types
+  (`ldap_result(code)`, `control(type)`, `partial_attribute(type)`,
+  `search_result_entry(dn)`, `paged_results(size)`, `sync_info(type)`, ...)
+  have an `(x, alloc)` overload, so `std::pmr::vector<T> v(&arena);
+  v.emplace_back(x)` builds the element on `&arena`; `control` and
+  `sync_done` also take the `memory_resource *` itself (it would otherwise
+  convert to their `bool`). Breaking (0.4): with those overloads, `{}` as
+  the second argument is ambiguous for `ldap_result`, `bind_response`,
+  `extended_response`, `intermediate_response`, `paged_results`,
+  `sort_result`, `sync_info` and `sync_done`: write `std::nullopt`,
+  `std::string_view{}` or the value instead. Constructors with more
+  arguments take no allocator after defaulted ones, so
+  `emplace_back(oid, true)` into a `std::pmr::vector<control>` does not
+  compile: construct the element with its allocator, then move it in.
 - Decoding is tested to allocate only from `decode_options::memory` for every
   sample response (a large entry included), and a builder-made filter plus
   `encode` only from the resource given, with a counting resource and with a
@@ -2041,8 +2071,8 @@ unless a resource is given.
   strings on it; members of allocator-aware types (entry values,
   `extended_result`, the message model) are `std::pmr`; every other
   returned string is `std::string` (`who_am_i()`, `password_modify()`,
-  `start_transaction()`, `sync::transaction::identifier()`). `ldap::error`
-  is the exception (above). Coroutine string parameters are by value
+  `start_transaction()`, `sync::transaction::identifier()`, `ldap::error`).
+  Coroutine string parameters are by value
   (`end_transaction(std::string identifier, commit)`).
 
 LDAP resultCode 0 (success) has no `errc` value: success is the absence of
