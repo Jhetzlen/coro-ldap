@@ -2365,7 +2365,7 @@ closes the connection and joins the thread, and moves and copies leave a
 `sync::transaction` made by it valid.
 
 Implemented under it (step 4, `jhetz_ldap`, namespace `ldap::net`):
-- `net::connect(ctx, url, connect_options, mr)` returns a `net::transport`
+- `net::connect(ctx, url, connect_options)` returns a `net::transport`
   over TCP, TLS or a Unix socket. One deadline (`timeout`, an
   `optional<milliseconds>`, default 30 s; `nullopt` = no limit; zero or
   negative fails at once) covers name lookup, every TCP attempt and the TLS
@@ -2546,8 +2546,8 @@ Implemented under it (step 4, `jhetz_ldap`, namespace `ldap::net`):
   consumed). No timeout of its own: step 5 cancels with stop tokens.
 
 Implemented (steps 5a and 5b, `ldap::connection`, also in `jhetz_ldap`):
-- `ldap::connect(ioc, url, connection_options, mr)` wraps `net::connect`;
-  `connection(ioc, net::transport, options, mr)` runs over any transport
+- `ldap::connect(ioc, url, connection_options)` wraps `net::connect`;
+  `connection(ioc, net::transport, options)` runs over any transport
   whose I/O runs on `ioc` (the tests use a Unix socket pair with a scripted
   server that reads with `testing::read_message`). `simple_bind`, `search`,
   `search_stream`, `unbind`, `close()`.
@@ -3037,6 +3037,17 @@ lose the connection along with the error.
   lifetimes.
 - Coroutine frames already accept a memory resource via Capy's
   `run_async(ex, mr)`.
+- Two resources, two lifetimes. The operation's (`search(params, mr)` and
+  the paged, streamed and chased searches) owns what the caller receives,
+  so an arena fits it. The connection's internals (buffers, the encoded
+  PDUs, the pending requests, single-response answers, the stream, paged
+  search and transaction state) allocate and free on every request, from
+  several strands for an `ldap::client`, so they take the default
+  resource current when the connection is made; a parameter for it (until
+  0.3) could only take a general-purpose, thread-safe resource, which the
+  default resource already is. Measured (MSVC 19.44 Release, 20,000
+  compares over a socket pair): a pool as that resource gained 6-7%, the
+  same as a pool installed as the default resource.
 - A per-message monotonic arena with a buffer that holds a typical
   response decodes with no heap allocations, and faster than the default
   heap resource. Decoding counts list elements first to reserve vectors

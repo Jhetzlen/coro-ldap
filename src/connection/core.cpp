@@ -305,7 +305,8 @@ auto connection::core::free_id() const -> std::int32_t
 namespace {
 
 	// Calls `f` on each password `m` carries: a simple bind's, Password
-	// Modify's, and a ModifyRequest's password attribute values; true if any.
+	// Modify's, and the password attribute values of a ModifyRequest or an
+	// AddRequest; true if any.
 	template<class F> auto each_password(message &m, F f) -> bool
 	{
 		if (auto *b = std::get_if<bind_request>(&m.op)) {
@@ -328,6 +329,16 @@ namespace {
 				if (detail::is_password_attribute(c.modification.type)) {
 					any = true;
 					for (auto &v : c.modification.values) {
+						f(v);
+					}
+				}
+			}
+		}
+		if (auto *add = std::get_if<add_request>(&m.op)) {
+			for (auto &a : add->attributes) {
+				if (detail::is_password_attribute(a.type)) {
+					any = true;
+					for (auto &v : a.values) {
 						f(v);
 					}
 				}

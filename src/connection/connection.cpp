@@ -57,11 +57,9 @@ auto connection::returning_handle(core_ref self, capy::task<result<void>> body) 
 	co_return handle;
 }
 
-connection::connection(corosio::io_context &ioc,
-  net::transport t,
-  const connection_options &options,
-  std::pmr::memory_resource *mr)
+connection::connection(corosio::io_context &ioc, net::transport t, const connection_options &options)
 {
+	std::pmr::memory_resource *mr = std::pmr::get_default_resource();
 	std::pmr::polymorphic_allocator<> alloc(mr);
 	core_ = core_ref(alloc.new_object<core>(executor_type(ioc.get_executor()), std::move(t), options, mr));
 	core_->add_handle();
@@ -200,8 +198,7 @@ auto connection::unbind() -> capy::task<result<void>> { return detail::on_strand
 
 // ---------------------------------------------------------------- connect
 
-auto connect(corosio::io_context &ioc, url u, connection_options options, std::pmr::memory_resource *mr)
-  -> capy::task<result<connection>>
+auto connect(corosio::io_context &ioc, url u, connection_options options) -> capy::task<result<connection>>
 {
 	if (options.start_tls && u.scheme() != url_scheme::ldap) {
 		co_return fail(client_errc::invalid_url,
@@ -213,12 +210,11 @@ auto connect(corosio::io_context &ioc, url u, connection_options options, std::p
 	  net::connect_options{ .timeout = options.timeout,
 		.tls = options.tls,
 		.attempt_delay = options.attempt_delay,
-		.tcp_no_delay = options.tcp_no_delay },
-	  mr);
+		.tcp_no_delay = options.tcp_no_delay });
 	if (!t) {
 		co_return std::unexpected(std::move(t.error()));
 	}
-	connection c(ioc, std::move(*t), options, mr);
+	connection c(ioc, std::move(*t), options);
 	if (options.start_tls) {
 		if (auto r = co_await c.start_tls(options.tls, options.timeout); !r) {
 			co_return std::unexpected(std::move(r.error()));
@@ -227,15 +223,15 @@ auto connect(corosio::io_context &ioc, url u, connection_options options, std::p
 	co_return std::move(c);
 }
 
-auto connect(corosio::io_context &ioc, std::string_view text, connection_options options, std::pmr::memory_resource *mr)
+auto connect(corosio::io_context &ioc, std::string_view text, connection_options options)
   -> capy::task<result<connection>>
 {
 	// Not a coroutine: `text` is parsed now.
-	auto u = url::parse(text, mr);
+	auto u = url::parse(text);
 	if (!u) {
 		return detail::failed_task<connection>(std::move(u.error()));
 	}
-	return connect(ioc, std::move(*u), std::move(options), mr);
+	return connect(ioc, std::move(*u), std::move(options));
 }
 
 }// namespace jhetz::ldap

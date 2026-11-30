@@ -111,8 +111,18 @@ namespace detail {
 
 	auto add_impl(core_ref self, add_params request, std::string context) -> capy::task<result<update_result>>
 	{
+		// What a move leaves in short strings' buffers.
+		const scope_exit wipe{ [&request] noexcept {
+			for (auto &a : request.attributes) {
+				if (is_password_attribute(a.type)) {
+					for (auto &v : a.values) {
+						wipe_string(v);
+					}
+				}
+			}
+		} };
 		add_request op(request.entry.to_string());
-		op.attributes.assign(request.attributes.begin(), request.attributes.end());
+		op.attributes = std::move(request.attributes);// same resource (the default): no copy
 		co_return co_await exchange<add_response>(self, std::move(op), request, context);
 	}
 
@@ -137,7 +147,7 @@ namespace detail {
 			}
 		} };
 		modify_request op(request.object.to_string());
-		op.changes.assign(request.changes.begin(), request.changes.end());
+		op.changes = std::move(request.changes);// same resource (the default): no copy
 		co_return co_await exchange<modify_response>(self, std::move(op), request, context);
 	}
 

@@ -16,8 +16,8 @@
 
 namespace jhetz::ldap::detail {
 
-using pool_connector = std::function<boost::capy::task<result<
-  connection>>(boost::corosio::io_context &ioc, url u, connection_options options, std::pmr::memory_resource *mr)>;
+using pool_connector = std::function<
+  boost::capy::task<result<connection>>(boost::corosio::io_context &ioc, url u, connection_options options)>;
 
 struct test_access
 {

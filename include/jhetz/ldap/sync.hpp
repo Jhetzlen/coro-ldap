@@ -443,15 +443,10 @@ namespace detail {
 }// namespace detail
 
 // The blocking ldap::connect: starts the I/O thread and connects there.
-// `mr` must outlive the sync::connection.
-[[nodiscard]] auto connect(url u,
-  connection_options options = {},
-  std::pmr::memory_resource *mr = std::pmr::get_default_resource()) -> result<connection>;
+[[nodiscard]] auto connect(url u, connection_options options = {}) -> result<connection>;
 // From the URL text; a bad URL fails with invalid_url before any thread
 // starts.
-[[nodiscard]] auto connect(std::string_view text,
-  connection_options options = {},
-  std::pmr::memory_resource *mr = std::pmr::get_default_resource()) -> result<connection>;
+[[nodiscard]] auto connect(std::string_view text, connection_options options = {}) -> result<connection>;
 
 // The blocking ldap::connection. Copyable: a copy is another handle on the
 // same I/O thread and connection.
@@ -476,7 +471,7 @@ class connection : public detail::connection_api<connection>
   private:
 	friend class detail::connection_api<connection>;
 	friend struct detail::facade_access;
-	friend auto connect(url u, connection_options options, std::pmr::memory_resource *mr) -> result<connection>;
+	friend auto connect(url u, connection_options options) -> result<connection>;
 	explicit connection(std::shared_ptr<detail::connection_core> core) noexcept : core_(std::move(core)) {}
 
 	// Runs make_task(c) on the I/O thread and waits; not_connected without one.
@@ -562,7 +557,7 @@ class client
 {
   public:
 	// Starts the I/O thread and makes the ldap::client there.
-	explicit client(client_options options, std::pmr::memory_resource *mr = std::pmr::get_default_resource());
+	explicit client(client_options options);
 	client(const client &) = delete;
 	auto operator=(const client &) -> client & = delete;
 	// close(), then joins the I/O thread unless leases are still alive.

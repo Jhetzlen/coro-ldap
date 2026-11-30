@@ -81,11 +81,9 @@ class connection
 
 	// Not connected.
 	connection() noexcept = default;
-	// Runs LDAP over an open transport whose I/O runs on `ioc`.
-	connection(boost::corosio::io_context &ioc,
-	  net::transport t,
-	  const connection_options &options = {},
-	  std::pmr::memory_resource *mr = std::pmr::get_default_resource());
+	// Runs LDAP over an open transport whose I/O runs on `ioc`. Its state is
+	// allocated from the default memory resource current at construction.
+	connection(boost::corosio::io_context &ioc, net::transport t, const connection_options &options = {});
 	// Another handle on the same session.
 	connection(const connection &other) noexcept;
 	connection(connection &&other) noexcept;
@@ -164,15 +162,11 @@ namespace detail {
 }// namespace detail
 
 // Opens a connection to `u` (net::connect); nothing is sent.
-auto connect(boost::corosio::io_context &ioc,
-  url u,
-  connection_options options = {},
-  std::pmr::memory_resource *mr = std::pmr::get_default_resource()) -> boost::capy::task<result<connection>>;
+auto connect(boost::corosio::io_context &ioc, url u, connection_options options = {})
+  -> boost::capy::task<result<connection>>;
 
 // As above, from the URL text.
-auto connect(boost::corosio::io_context &ioc,
-  std::string_view text,
-  connection_options options = {},
-  std::pmr::memory_resource *mr = std::pmr::get_default_resource()) -> boost::capy::task<result<connection>>;
+auto connect(boost::corosio::io_context &ioc, std::string_view text, connection_options options = {})
+  -> boost::capy::task<result<connection>>;
 
 }// namespace jhetz::ldap

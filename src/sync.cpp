@@ -203,10 +203,9 @@ namespace detail {
 
 	namespace {
 
-		auto open_on(connection_core &core, url where, connection_options o, std::pmr::memory_resource *mr)
-		  -> capy::task<result<void>>
+		auto open_on(connection_core &core, url where, connection_options o) -> capy::task<result<void>>
 		{
-			auto r = co_await ldap::connect(core.io.context(), std::move(where), std::move(o), mr);
+			auto r = co_await ldap::connect(core.io.context(), std::move(where), std::move(o));
 			if (!r) {
 				co_return std::unexpected(std::move(r.error()));
 			}
@@ -218,23 +217,23 @@ namespace detail {
 
 }// namespace detail
 
-auto connect(url u, connection_options options, std::pmr::memory_resource *mr) -> result<connection>
+auto connect(url u, connection_options options) -> result<connection>
 {
 	auto core = std::make_shared<detail::connection_core>();
-	auto r = core->io.run([&] { return detail::open_on(*core, std::move(u), std::move(options), mr); });
+	auto r = core->io.run([&] { return detail::open_on(*core, std::move(u), std::move(options)); });
 	if (!r) {
 		return std::unexpected(std::move(r.error()));
 	}
 	return connection(std::move(core));
 }
 
-auto connect(std::string_view text, connection_options options, std::pmr::memory_resource *mr) -> result<connection>
+auto connect(std::string_view text, connection_options options) -> result<connection>
 {
 	auto u = url::parse(text);
 	if (!u) {
 		return std::unexpected(std::move(u.error()));
 	}
-	return connect(std::move(*u), std::move(options), mr);
+	return connect(std::move(*u), std::move(options));
 }
 
 // ---------------------------------------------------------------- transaction
@@ -364,16 +363,15 @@ namespace detail {
 		io_thread io{ "sync::client" };
 		std::optional<ldap::client> pool{};// touched only on the I/O thread
 
-		client_core(client_options options, std::pmr::memory_resource *mr)
+		explicit client_core(client_options options)
 		{
 			// Made on the I/O thread; an exception (out of memory) is
 			// rethrown here, and io's destructor joins.
 			(void)io.run([&] -> capy::task<result<void>> {
-				return
-				  [](client_core &core, client_options &o, std::pmr::memory_resource *m) -> capy::task<result<void>> {
-					  core.pool.emplace(core.io.context(), std::move(o), m);
-					  co_return result<void>{};
-				  }(*this, options, mr);
+				return [](client_core &core, client_options &o) -> capy::task<result<void>> {
+					core.pool.emplace(core.io.context(), std::move(o));
+					co_return result<void>{};
+				}(*this, options);
 			});
 		}
 		client_core(const client_core &) = delete;
@@ -482,9 +480,7 @@ template<bool Exclusive> void basic_lease<Exclusive>::release() noexcept
 template class basic_lease<false>;
 template class basic_lease<true>;
 
-client::client(client_options options, std::pmr::memory_resource *mr)
-  : core_(std::make_shared<detail::client_core>(std::move(options), mr))
-{}
+client::client(client_options options) : core_(std::make_shared<detail::client_core>(std::move(options))) {}
 
 // The leases keep core_ (and so the I/O thread) alive; the last owner's
 // client_core destructor joins it.

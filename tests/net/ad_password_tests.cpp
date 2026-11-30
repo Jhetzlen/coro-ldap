@@ -455,16 +455,13 @@ auto scripts_of(std::vector<session> sessions) -> std::vector<session_script>
 // How the pool's connector opens a connection.
 enum class opened { normally, closed, failed };
 
-auto open_as(corosio::io_context &ioc,
-  ldap::url u,
-  ldap::connection_options options,
-  std::pmr::memory_resource *mr,
-  opened how) -> capy::task<ldap::result<ldap::connection>>
+auto open_as(corosio::io_context &ioc, ldap::url u, ldap::connection_options options, opened how)
+  -> capy::task<ldap::result<ldap::connection>>
 {
 	if (how == opened::failed) {
 		co_return ldap::fail(std::make_error_code(std::errc::invalid_argument), "failed by the test");
 	}
-	auto c = co_await ldap::connect(ioc, std::move(u), std::move(options), mr);
+	auto c = co_await ldap::connect(ioc, std::move(u), std::move(options));
 	if (c && how == opened::closed) {
 		c->close();
 	}
@@ -496,13 +493,11 @@ struct ad_pool
 		o.connection.tls.ca_pem = std::pmr::string(pki().ca_pem());
 		pool.emplace(ioc, std::move(o));
 		ldap::detail::test_access::set_connector(*pool,
-		  [how = std::move(how), n = std::size_t{ 0 }](corosio::io_context &io,
-			ldap::url u,
-			ldap::connection_options options,
-			std::pmr::memory_resource *mr) mutable {
+		  [how = std::move(how), n = std::size_t{ 0 }](
+			corosio::io_context &io, ldap::url u, ldap::connection_options options) mutable {
 			  const opened as = n < how.size() ? how[n] : opened::normally;
 			  ++n;
-			  return open_as(io, std::move(u), std::move(options), mr, as);
+			  return open_as(io, std::move(u), std::move(options), as);
 		  });
 	}
 

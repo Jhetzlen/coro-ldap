@@ -251,9 +251,9 @@ namespace {
 
 }// namespace
 
-auto connect(corosio::io_context &ioc, url u, connect_options options, std::pmr::memory_resource *mr)
-  -> capy::task<result<transport>>
+auto connect(corosio::io_context &ioc, url u, connect_options options) -> capy::task<result<transport>>
 {
+	std::pmr::memory_resource *mr = std::pmr::get_default_resource();
 	const auto start = clock::now();
 	const std::string server = str(to_string(u.scheme())) + "://" + str(u.authority());
 	const std::string target = quoted("connect", server);

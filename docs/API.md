@@ -299,7 +299,7 @@ itself needs only ICU.
   `capy::any_stream`. The TCP socket is owned separately from the TLS layer,
   which wraps it in reference mode, so StartTLS (step 7) can later add TLS to
   a plain connection in place (`net::start_tls`, below).
-- `jhetz/ldap/net/connect.hpp`: `co_await net::connect(ioc, url, options, mr)`
+- `jhetz/ldap/net/connect.hpp`: `co_await net::connect(ioc, url, options)`
   returns `result<net::transport>`: resolves the host, races the addresses
   with Happy Eyeballs (RFC 8305: families alternate, a new attempt every
   `attempt_delay` = 250 ms or as soon as the previous one fails, first
@@ -335,7 +335,8 @@ itself needs only ICU.
     Clang). `ldapi://` and IPv6 are tested there, IPv6 over `[::1]` and a
     link-local address with a zone. CI builds with GCC 16 and Clang 23
     (libstdc++ 16).
-  - `mr` holds the transport's own block and name.
+  - The transport's own block and name come from the default memory
+    resource current when it is made (also for `transport::wrap`).
   - `ldapi://` connects to the Unix socket named by the host part, which
     must fit in `sockaddr_un`; on Windows (AF_UNIX, code-only) a path
     outside the ANSI code page may not reach the right file. `connect()`
@@ -454,7 +455,7 @@ itself needs only ICU.
   - `jhetz/ldap/transaction.hpp`: `ldap::transaction` and
     `commit_result` (RFC 5805, below).
 
-   `co_await ldap::connect(ioc, url, connection_options, mr)`
+   `co_await ldap::connect(ioc, url, connection_options)`
   wraps `net::connect` (`connection_options`: connect `timeout`, `tls`,
   `tcp_no_delay`, `max_message_size` (16 MiB by default), `max_elements`
   (1,000,000 decoded strings per response by default),
@@ -470,7 +471,7 @@ itself needs only ICU.
   `ldap::connect(ioc, "ldaps://ldap.example.org")`: it is parsed before
   connecting and a bad one fails with `url::parse`'s `invalid_url`. A
   connection can also be built on any `net::transport` with
-  `connection(ioc, transport, options, mr)`.
+  `connection(ioc, transport, options)`.
   Binds and StartTLS (`simple_bind`, `sasl_bind`, `start_tls`) return
   `task<result<connection>>`: a copy of the handle on success, another
   handle on the same session (`.and_then` chains on it), the error alone
@@ -599,8 +600,17 @@ itself needs only ICU.
   the strand and may be freed on another thread, so the resource must
   allow that (the default resource, `std::pmr::synchronized_pool_resource`,
   or an arena that frees nothing until the search ends). The connection's
-  own state lives on the resource given to `connect()` or the
-  constructor, of whose `connection_options` only `max_message_size` and
+  own state (its buffers, each request's encoded PDU, non-search answers,
+  stream, paged search and transaction state) comes from the default
+  memory resource current when the connection is made, which must stay
+  installed and alive until the io_context's work for the connection is
+  done; to pool it, install a pool as the default resource (a
+  `std::pmr::synchronized_pool_resource` unless one thread runs the
+  io_context). Breaking (0.4): `connect()`, the constructor,
+  `ldap::client`, the sync facade, `net::connect` and `transport::wrap`
+  took a memory resource for it; it served no allocation the default
+  resource cannot, and a monotonic or unsynchronized one broke them. Of the
+  constructor's `connection_options` only `max_message_size` and
   `operation_timeout` apply.
   Lifetime: the last handle's destruction closes the transport without an
   UnbindRequest (`co_await unbind()` first for a clean shutdown); a moved-from
@@ -735,7 +745,11 @@ itself needs only ICU.
   leaves it open (await every update first). One destroyed while the server
   may still hold it (open, or a commit / abort whose End Transaction got no
   answer: stopped before sending, or given up on) queues an End
-  Transaction (abort) without waiting. From a sync facade, call the
+  Transaction (abort) without waiting. Its operations' tasks hold its
+  state: one suspended when the transaction is destroyed still completes
+  with its answer, and one not started yet fails with
+  `std::errc::invalid_argument` ("the transaction was destroyed"),
+  sending nothing. From a sync facade, call the
   non-members with `ldap::sync::run(c, [](ldap::connection &a) { return
   ldap::start_transaction(a); })`. The static
   `sync::transaction::begin(sync::connection &, extended_controls = {})`
@@ -1440,7 +1454,7 @@ itself needs only ICU.
   the reader uses: wait for one complete PDU without decoding it, then read
   only its message id and operation tag.
 - `jhetz/ldap/sync.hpp` (#12): `ldap::sync::connection`, the blocking facade.
-  `ldap::sync::connect(url | string_view, connection_options = {}, mr)`
+  `ldap::sync::connect(url | string_view, connection_options = {})`
   -> `result<sync::connection>` is the only way to open one (as
   `ldap::connect`, without an io_context); reconnecting is
   `c = sync::connect(...)`. A connected one owns an io_context and an I/O
@@ -1636,8 +1650,9 @@ itself needs only ICU.
   / `compare()` (`sync::client` rethrows it), the chase's referred
   connections closed and the lease returned.
   Lifetime: the io_context must outlive the client and its leases, the
-  memory resource the work left on the io_context (until `run()`
-  returns), the observer the client or its `close()`. The observer, the
+  default memory resource the client's connections were made with the work
+  left on the io_context (until `run()` returns), the observer the client
+  or its `close()`. The observer, the
   authorizer and `session_setup` run on the client's strand;
   `session_setup` is copied into each attempt and may run concurrently
   for several connections. A connection leaving the pool after
@@ -1649,7 +1664,7 @@ itself needs only ICU.
   temporary precondition of the connection.hpp entry's "Threading" above
   (no thread still inside `run()`).
 - `jhetz/ldap/sync.hpp` (3pf.5): `ldap::sync::client`, the blocking facade
-  over `ldap::client`. `sync::client(client_options, mr)` owns an
+  over `ldap::client`. `sync::client(client_options)` owns an
   io_context and an I/O thread, where the `ldap::client` lives (session
   setup and observer hooks run there). `acquire() -> result<sync::lease>`
   and `acquire_exclusive() -> result<sync::exclusive_lease>`; a

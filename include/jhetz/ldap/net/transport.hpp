@@ -41,12 +41,12 @@ class transport
 	~transport();
 
 	// Takes ownership of any capy::Stream; `name` is used in error contexts.
+	// Allocated from the default memory resource current at the call.
 	template<boost::capy::Stream S>
 	// NOLINTNEXTLINE(performance-unnecessary-value-param): false positive, `stream` is moved into the block below
-	[[nodiscard]] static auto wrap(S stream,
-	  std::string_view name = "custom stream",
-	  std::pmr::memory_resource *mr = std::pmr::get_default_resource()) -> transport
+	[[nodiscard]] static auto wrap(S stream, std::string_view name = "custom stream") -> transport
 	{
+		std::pmr::memory_resource *mr = std::pmr::get_default_resource();
 		transport t = make(kind::custom, name, mr);
 		std::pmr::polymorphic_allocator<S> alloc(mr);
 		custom_ops ops{};

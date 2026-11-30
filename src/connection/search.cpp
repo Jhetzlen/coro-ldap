@@ -34,11 +34,11 @@ using detail::start_search;
 
 namespace {
 
-	auto new_state(connection::core &c, std::pmr::memory_resource *entries, const std::string &context)
+	auto new_state(connection::core &c, std::pmr::memory_resource *entries, std::string context)
 	  -> search_stream::state *
 	{
 		std::pmr::polymorphic_allocator<> alloc(c.mr());
-		return alloc.new_object<search_stream::state>(&c, entries, context);
+		return alloc.new_object<search_stream::state>(&c, entries, std::move(context));
 	}
 
 	void delete_state_now(search_stream::state *s) noexcept
@@ -170,7 +170,7 @@ namespace detail {
 	  std::pmr::memory_resource *mr,
 	  const std::stop_token &stop) -> result<ldap::search_stream>
 	{
-		const std::string context = op_context("search", p.base);
+		std::string context = op_context("search", p.base);
 		auto request = search_message(c, p, context);
 		if (!request) {
 			return std::unexpected(std::move(request.error()));
@@ -179,11 +179,11 @@ namespace detail {
 			return fail(capy::error::canceled, context);
 		}
 
-		auto *state = new_state(c, mr, context);
+		auto *state = new_state(c, mr, std::move(context));// the stream's errors name it
 		ldap::search_stream s = connection::core::make_stream(state);
 		state->deadline = deadline_after(p.timeout ? p.timeout : c.default_timeout());
 		state->op.intermediates = p.intermediate_responses;
-		if (auto r = c.submit(*request, &state->op, context); !r) {
+		if (auto r = c.submit(*request, &state->op, state->context); !r) {
 			return std::unexpected(std::move(r.error()));
 		}
 		return s;

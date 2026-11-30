@@ -116,6 +116,49 @@ namespace detail {
 
 namespace detail {
 
+	// The responses queued for one request, in order, on its resource: the
+	// first in place, the others in a deque made only when one more comes, so
+	// a request with a single response allocates nothing for the queue.
+	class message_queue
+	{
+	  public:
+		explicit message_queue(std::pmr::memory_resource *mr) noexcept : mr_(mr) {}
+
+		[[nodiscard]] auto empty() const noexcept -> bool { return !head_; }
+		[[nodiscard]] auto front() noexcept -> message & { return *head_; }
+		[[nodiscard]] auto front() const noexcept -> const message & { return *head_; }
+		[[nodiscard]] auto back() const noexcept -> const message &
+		{
+			return rest_ && !rest_->empty() ? rest_->back() : *head_;
+		}
+		// `m` is on the queue's resource: moved in, never copied.
+		void push_back(message &&m)
+		{
+			if (!head_) {
+				head_.emplace(std::move(m));
+				return;
+			}
+			if (!rest_) {
+				rest_.emplace(mr_);
+			}
+			rest_->push_back(std::move(m));
+		}
+		void pop_front()
+		{
+			if (rest_ && !rest_->empty()) {
+				*head_ = std::move(rest_->front());
+				rest_->pop_front();
+			} else {
+				head_.reset();
+			}
+		}
+
+	  private:
+		std::pmr::memory_resource *mr_;
+		std::optional<message> head_{};// engaged while the queue is not empty
+		std::optional<std::pmr::deque<message>> rest_{};
+	};
+
 	// One outstanding request, registered by message id while it waits for
 	// responses.
 	struct pending_op
@@ -140,7 +183,7 @@ namespace detail {
 		// Queue the IntermediateResponses too (decoded on mr); false: the
 		// reader skips them unread.
 		bool intermediates = false;
-		std::pmr::deque<message> queue;// on mr, so messages move in without a copy
+		message_queue queue;// on mr, so messages move in without a copy
 		bool finished = false;// final response queued, or failed / abandoned
 		// The writer took the request's bytes; false while queued or held by a
 		// bind (a closing failure then gives not_sent).

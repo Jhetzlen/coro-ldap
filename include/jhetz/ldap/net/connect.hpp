@@ -80,10 +80,8 @@ struct connect_options
 };
 
 // Connects to the server named by `u`; `ioc` must outlive the transport.
-auto connect(boost::corosio::io_context &ioc,
-  url u,
-  connect_options options = {},
-  std::pmr::memory_resource *mr = std::pmr::get_default_resource()) -> boost::capy::task<result<transport>>;
+auto connect(boost::corosio::io_context &ioc, url u, connect_options options = {})
+  -> boost::capy::task<result<transport>>;
 
 class read_buffer;
 

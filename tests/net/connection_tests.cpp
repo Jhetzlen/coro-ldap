@@ -2374,7 +2374,8 @@ TEST_CASE("connection: entries live on the resource given to search", "[net][con
 	// work its destructor posts, after the stream is gone.
 	std::pmr::monotonic_buffer_resource arena;
 	{
-		mock_ldap m({}, &conn_mr);
+		const scoped_default_resource scope(&conn_mr);// the connection's state
+		mock_ldap m;
 		m.serve({ answer({ entry_msg(1, "uid=a,ou=people,dc=example,dc=org", "A"),
 					entry_msg(1, "uid=b,ou=people,dc=example,dc=org", "B"),
 					done_msg(1) }),

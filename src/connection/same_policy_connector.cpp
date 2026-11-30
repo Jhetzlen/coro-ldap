@@ -222,7 +222,6 @@ namespace {
 		bool origin_protected;
 		connection_options options;
 		detail::referral_chooser choose;
-		std::pmr::memory_resource *mr;
 		std::vector<pooled> connections{};
 	};
 
@@ -256,7 +255,7 @@ namespace {
 		if (const auto it = std::ranges::find_if(st->connections, same); it != st->connections.end()) {
 			co_return it->conn.get();
 		}
-		auto c = co_await ldap::connect(*st->ioc, server, std::move(plan->options), st->mr);
+		auto c = co_await ldap::connect(*st->ioc, server, std::move(plan->options));
 		if (!c) {
 			co_return std::unexpected(std::move(c.error()));
 		}
@@ -309,14 +308,12 @@ namespace detail {
 	auto make_policy_connector(corosio::io_context &ioc,
 	  bool origin_protected,
 	  connection_options options,
-	  referral_chooser choose,
-	  std::pmr::memory_resource *mr) -> referral_connector
+	  referral_chooser choose) -> referral_connector
 	{
 		auto st = std::make_shared<connector_state>(connector_state{ .ioc = &ioc,
 		  .origin_protected = origin_protected,
 		  .options = std::move(options),
-		  .choose = std::move(choose),
-		  .mr = mr });
+		  .choose = std::move(choose) });
 		return [st = std::move(st)](const url &target, std::size_t depth) { return connect_to(st, target, depth); };
 	}
 
@@ -339,8 +336,7 @@ auto make_same_policy_connector(corosio::io_context &ioc,
 		}
 		return detail::same_policy_identity(setup);
 	};
-	return detail::make_policy_connector(
-	  ioc, detail::origin_protected(origin), std::move(options), std::move(choose), std::pmr::get_default_resource());
+	return detail::make_policy_connector(ioc, detail::origin_protected(origin), std::move(options), std::move(choose));
 }
 
 }// namespace jhetz::ldap
