@@ -3085,7 +3085,7 @@ lose the connection along with the error.
   source; CMake picks it instead of `trust_store_default.cpp`; below),
   file names through `std::filesystem::path`.
   Linux only: abstract ldapi:// sockets, SASL GSSAPI (no SSPI), the
-  integration tests, coverage and the fuzzers. `/WX` is on by default with
+  integration tests, Clang coverage and the fuzzers. `/WX` is on by default with
   MSVC (built clean with 19.44), off on clang-cl (not built yet). macOS is
   not supported.
 - Corosio and Capy pinned by commit (FetchContent), used only by
@@ -3115,7 +3115,9 @@ lose the connection along with the error.
   by `jhetz_ldap`.
 - Coverage: Clang source-based coverage (`JHETZ_LDAP_COVERAGE`, llvm-cov),
   scoped to our own targets like the warnings; `tests/coverage/run_coverage.sh`
-  runs it (docs/DEVELOPMENT.md, "Coverage"). Local only, not in CI.
+  runs it (docs/DEVELOPMENT.md, "Coverage"), locally and in CI on Linux.
+  On Windows, CI measures the MSVC build with OpenCppCoverage instead
+  (`tests/coverage/run_coverage_windows.py`); each is a README badge.
 - C++26 (reflection, `std::execution` interop) on a separate branch.
 
 ## 10. Message model (implemented, step 3)

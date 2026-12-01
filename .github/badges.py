@@ -1,17 +1,21 @@
 """Writes a shields.io endpoint file for the README's badges.
 
     python3 .github/badges.py tests LABEL CTEST_LOG OUT_FILE
-    python3 .github/badges.py coverage LLVM_COV_SUMMARY_JSON OUT_FILE
+    python3 .github/badges.py coverage LABEL REPORT OUT_FILE
 
 tests: LABEL (e.g. "linux tests") and the passed and failed counts from
-ctest's output. coverage: the line coverage from `llvm-cov export
--summary-only`. Prints a Markdown line for the job summary.
+ctest's output. coverage: LABEL (e.g. "linux coverage") and the line
+coverage from REPORT, either `llvm-cov export -summary-only` (.json, the
+Linux job) or a Cobertura file (.xml, OpenCppCoverage in the Windows job),
+with the same color thresholds for both. Prints a Markdown line for the job
+summary.
 """
 
 import json
 import pathlib
 import re
 import sys
+import xml.etree.ElementTree as ET
 
 
 def tests(label, log_path):
@@ -27,14 +31,34 @@ def tests(label, log_path):
     return label, message, "red" if failed else "brightgreen"
 
 
-def coverage(summary_path):
-    summary = pathlib.Path(summary_path)
-    if not summary.exists():
-        return "coverage", "unknown", "lightgrey"
-    percent = json.loads(summary.read_text())["data"][0]["totals"]["lines"]["percent"]
+def cobertura_percent(report):
+    """Line coverage over the distinct (file, line) pairs: a file compiled into
+    several modules (one Cobertura package each) counts once, a line as
+    covered when any module ran it."""
+    lines = {}
+    for cls in ET.parse(report).iter("class"):
+        name = cls.get("filename", "").replace("\\", "/").lower()
+        for line in cls.iter("line"):
+            key = (name, line.get("number"))
+            lines[key] = lines.get(key, False) or int(line.get("hits", "0")) > 0
+    if not lines:
+        return None
+    return 100.0 * sum(lines.values()) / len(lines)
+
+
+def coverage(label, report_path):
+    report = pathlib.Path(report_path)
+    if not report.exists():
+        return label, "unknown", "lightgrey"
+    if report.suffix == ".xml":
+        percent = cobertura_percent(report)
+        if percent is None:
+            return label, "unknown", "lightgrey"
+    else:
+        percent = json.loads(report.read_text())["data"][0]["totals"]["lines"]["percent"]
     color = next(c for limit, c in [(90, "brightgreen"), (80, "green"), (70, "yellowgreen"), (60, "yellow"),
                                     (50, "orange"), (0, "red")] if percent >= limit)
-    return "coverage", f"{percent:.1f}%", color
+    return label, f"{percent:.1f}%", color
 
 
 kind, args = sys.argv[1], sys.argv[2:]
@@ -42,8 +66,8 @@ if kind == "tests":
     label, message, color = tests(args[0], args[1])
     out = args[2]
 elif kind == "coverage":
-    label, message, color = coverage(args[0])
-    out = args[1]
+    label, message, color = coverage(args[0], args[1])
+    out = args[2]
 else:
     sys.exit(f"unknown badge kind {kind!r}")
 path = pathlib.Path(out)

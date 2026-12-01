@@ -1,10 +1,9 @@
 # coro-ldap
 
-[![linux](https://img.shields.io/github/actions/workflow/status/Jhetzlen/coro-ldap/ci.yml?branch=main&label=linux)](https://github.com/Jhetzlen/coro-ldap/actions/workflows/ci.yml)
-[![linux tests](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/Jhetzlen/coro-ldap/badges/tests-linux.json)](https://github.com/Jhetzlen/coro-ldap/actions/workflows/ci.yml)
-[![windows](https://img.shields.io/github/actions/workflow/status/Jhetzlen/coro-ldap/windows.yml?branch=main&label=windows)](https://github.com/Jhetzlen/coro-ldap/actions/workflows/windows.yml)
-[![windows tests](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/Jhetzlen/coro-ldap/badges/tests-windows.json)](https://github.com/Jhetzlen/coro-ldap/actions/workflows/windows.yml)
-[![coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/Jhetzlen/coro-ldap/badges/coverage.json)](https://github.com/Jhetzlen/coro-ldap/actions/workflows/ci.yml)
+| Platform | Build | Tests | Coverage |
+| --- | --- | --- | --- |
+| Linux (GCC 16, Clang 23) | [![linux](https://img.shields.io/github/actions/workflow/status/Jhetzlen/coro-ldap/ci.yml?branch=main&label=build)](https://github.com/Jhetzlen/coro-ldap/actions/workflows/ci.yml) | [![linux tests](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/Jhetzlen/coro-ldap/badges/tests-linux.json&label=tests)](https://github.com/Jhetzlen/coro-ldap/actions/workflows/ci.yml) | [![linux coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/Jhetzlen/coro-ldap/badges/coverage-linux.json&label=coverage)](https://github.com/Jhetzlen/coro-ldap/actions/workflows/ci.yml) |
+| Windows (MSVC) | [![windows](https://img.shields.io/github/actions/workflow/status/Jhetzlen/coro-ldap/windows.yml?branch=main&label=build)](https://github.com/Jhetzlen/coro-ldap/actions/workflows/windows.yml) | [![windows tests](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/Jhetzlen/coro-ldap/badges/tests-windows.json&label=tests)](https://github.com/Jhetzlen/coro-ldap/actions/workflows/windows.yml) | [![windows coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/Jhetzlen/coro-ldap/badges/coverage-windows.json&label=coverage)](https://github.com/Jhetzlen/coro-ldap/actions/workflows/windows.yml) |
 
 An asynchronous LDAP client library for C++23, built on coroutines over
 [Corosio](https://github.com/cppalliance/corosio) and

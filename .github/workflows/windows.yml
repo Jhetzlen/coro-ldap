@@ -1,8 +1,9 @@
 name: windows
 
 # Windows build and unit tests (MSVC, vcpkg's ICU and OpenSSL), static and
-# shared (DLLs), and jhetz-ldap installed through the overlay ports on the
-# matching triplet. Separate from ci.yml, which holds the Linux jobs.
+# shared (DLLs), line coverage on the static leg (OpenCppCoverage), and
+# jhetz-ldap installed through the overlay ports on the matching triplet.
+# Separate from ci.yml, which holds the Linux jobs.
 on:
   push:
     branches: [main]
@@ -186,15 +187,44 @@ jobs:
           "status=$LASTEXITCODE" >> $env:GITHUB_OUTPUT
           exit 0
 
-      - name: Badge file
+      # Line coverage of src/ and include/ on the static leg (its test
+      # executables hold the library code): OpenCppCoverage runs each test
+      # executable once, outside ctest (tests/coverage/run_coverage_windows.py).
+      # The Test step stays the job's verdict: a failure here only leaves the
+      # coverage badge "unknown".
+      - name: Install OpenCppCoverage
+        id: occ
+        if: ${{ !cancelled() && matrix.linkage == 'static' && steps.test.outcome == 'success' }}
+        continue-on-error: true
+        run: choco install opencppcoverage -y --no-progress
+
+      - name: Coverage
+        if: ${{ !cancelled() && matrix.linkage == 'static' && steps.occ.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 60
+        run: |
+          $env:PATH = "$env:VCPKG_INSTALLED\$env:VCPKG_TRIPLET\bin;$env:PATH"
+          python tests/coverage/run_coverage_windows.py build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Badge files
         if: ${{ !cancelled() && matrix.linkage == 'static' }}
-        run: python .github/badges.py tests "windows tests" ctest.log badges/tests-windows.json >> $env:GITHUB_STEP_SUMMARY
+        run: |
+          python .github/badges.py tests "windows tests" ctest.log badges/tests-windows.json >> $env:GITHUB_STEP_SUMMARY
+          python .github/badges.py coverage "windows coverage" build/opencppcoverage/cobertura.xml badges/coverage-windows.json >> $env:GITHUB_STEP_SUMMARY
 
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() && matrix.linkage == 'static' }}
         with:
           name: badges-windows
           path: badges/
+
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() && matrix.linkage == 'static' && hashFiles('build/opencppcoverage/html/index.html') != '' }}
+        with:
+          name: coverage-report-windows
+          path: build/opencppcoverage/html/
+          retention-days: 7
 
       # tests/install/check_vcpkg.sh: ICU, OpenSSL, Capy, Corosio and
       # jhetz-ldap (this tree) through packaging/vcpkg/ports on the static or
@@ -219,10 +249,11 @@ jobs:
         if: ${{ steps.test.outputs.status != '0' }}
         run: exit 1
 
-  # Publishes tests-windows.json to the branch badges, next to ci.yml's
-  # files, which it leaves alone; pushed without force, retried on top of
-  # ci.yml's commit (.github/publish_badges.sh). Only on pushes to main,
-  # never for pull requests; the only job with write access.
+  # Publishes tests-windows.json and coverage-windows.json to the branch
+  # badges, next to ci.yml's files, which it leaves alone; pushed without
+  # force, retried on top of ci.yml's commit (.github/publish_badges.sh).
+  # Only on pushes to main, never for pull requests; the only job with
+  # write access.
   badges:
     name: Publish badges
     needs: msvc
@@ -245,4 +276,4 @@ jobs:
       - name: Push to the badges branch
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/publish_badges.sh badges tests-windows.json
+        run: .github/publish_badges.sh badges tests-windows.json coverage-windows.json
