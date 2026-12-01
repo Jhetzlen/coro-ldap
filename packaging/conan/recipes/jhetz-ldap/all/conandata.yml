@@ -11,3 +11,6 @@ sources:
   "0.3.1":
     url: "https://github.com/Jhetzlen/coro-ldap/archive/refs/tags/v0.3.1.tar.gz"
     sha256: "2c061e87f5bdf1ded7f959ce864ab633ab179ee20167df7cd29d5b34bebc92f4"
+  "0.4.0":
+    url: "https://github.com/Jhetzlen/coro-ldap/archive/refs/tags/v0.4.0.tar.gz"
+    sha256: "65a75b30b9805179efe0f80003aceca57e7d5fcb170678ec02cc7488315ac136"

@@ -8,7 +8,7 @@
     {
       "kind": "git",
       "repository": "https://github.com/Jhetzlen/coro-ldap",
-      "baseline": "38d1592b1497bedbb203576f6504cef697e1b8eb",
+      "baseline": "ebd1fb90f2ba12376aab564ebf5de5aaee42f09c",
       "packages": [
         "capy",
         "corosio",
