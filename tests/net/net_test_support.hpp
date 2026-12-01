@@ -159,8 +159,21 @@ inline void drive(corosio::io_context &ioc)
 // io_limit.
 template<class Pred> void drive_until(corosio::io_context &ioc, Pred done)
 {
+	// A thread of the library's (a SASL step's) that drops the last work
+	// decrements the count and then calls stop() (Corosio): that stop() can
+	// land after an earlier drive's restart() and end this one at once, so a
+	// stop before `done` is retried a few times before it counts as no work.
+	constexpr int late_stops = 3;
 	const auto deadline = std::chrono::steady_clock::now() + io_limit;
-	while (!done() && ioc.run_one_until(deadline) != 0) {}
+	for (int stops = 0; !done();) {
+		if (ioc.run_one_until(deadline) != 0) {
+			continue;
+		}
+		if (++stops > late_stops || std::chrono::steady_clock::now() >= deadline) {
+			break;
+		}
+		ioc.restart();
+	}
 	ioc.restart();
 }
 

@@ -24,6 +24,7 @@ package matches only the same minor version (`find_package(jhetz_ldap 0.4)`,
 - The `userPassword` / `unicodePwd` values of an AddRequest are wiped before their memory is freed, as a ModifyRequest's already were.
 - `control(type, &resource)` and `sync_done(cookie, &resource)` took the resource pointer as their `bool` (a critical control, or `refresh_deletes`); they now allocate from it.
 - Move-assigning a message type into itself keeps its value with libstdc++.
+- A SASL bind whose step runs on a thread of its own (GSSAPI, a slow SCRAM) could let `io_context::run()` return between the thread's end and the bind's resumption, leaving the bind suspended (about 1 run in 300 in the tests); the waiting bind now keeps the io_context busy until it resumes.
 
 ### Changed
 
