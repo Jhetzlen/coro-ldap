@@ -299,8 +299,9 @@ jobs:
 
   # Clang source-based coverage (tests/coverage/run_coverage.sh, no
   # sanitizers) of the unit tests, reported on src/ and include/. Writes the
-  # shields.io endpoint files tests-linux.json and coverage.json, which the badges
-  # job publishes on pushes to main.
+  # shields.io endpoint files tests-linux.json and coverage-linux.json, which
+  # the badges job publishes on pushes to main (windows.yml's coverage is
+  # coverage-windows.json, same thresholds: .github/badges.py).
   coverage:
     name: Coverage (Clang 23, unit tests)
     runs-on: ubuntu-24.04
@@ -336,7 +337,7 @@ jobs:
         shell: bash
         run: |
           python3 .github/badges.py tests "linux tests" coverage.log badges/tests-linux.json >> "$GITHUB_STEP_SUMMARY"
-          python3 .github/badges.py coverage build/coverage/llvm-cov/summary.json badges/coverage.json >> "$GITHUB_STEP_SUMMARY"
+          python3 .github/badges.py coverage "linux coverage" build/coverage/llvm-cov/summary.json badges/coverage-linux.json >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v5
         with:
           name: badges
@@ -351,12 +352,13 @@ jobs:
         if: steps.run.outputs.status != '0'
         run: exit ${{ steps.run.outputs.status }}
 
-  # Publishes tests-linux.json and coverage.json to the branch badges, read
-  # by the README's shields.io endpoint badges. windows.yml publishes
-  # tests-windows.json there too: each updates only its own files and
-  # pushes without force (.github/publish_badges.sh retries on top of the
-  # other's commit); tests.json, the old name, is removed. Only on pushes to
-  # main, never for pull requests; the only job with write access.
+  # Publishes tests-linux.json and coverage-linux.json to the branch badges,
+  # read by the README's shields.io endpoint badges. windows.yml publishes
+  # tests-windows.json and coverage-windows.json there too: each updates
+  # only its own files and pushes without force (.github/publish_badges.sh
+  # retries on top of the other's commit); tests.json and coverage.json,
+  # the old names, are removed. Only on pushes to main, never for pull
+  # requests; the only job with write access.
   badges:
     name: Publish badges
     needs: coverage
@@ -379,4 +381,4 @@ jobs:
       - name: Push to the badges branch
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/publish_badges.sh badges tests-linux.json coverage.json -- tests.json
+        run: .github/publish_badges.sh badges tests-linux.json coverage-linux.json -- tests.json coverage.json

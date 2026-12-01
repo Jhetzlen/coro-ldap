@@ -200,8 +200,9 @@ the runner's vcpkg is not used), builds ICU and OpenSSL release-only
 (the `x64-windows-release` overlay triplet next to it: both are used
 through their DLLs, so the Debug build links them), keeps vcpkg's files
 binary cache and the FetchContent sources with `actions/cache`, and
-builds Debug with `_ITERATOR_DEBUG_LEVEL=0` (below). Its test counts are
-the README's "windows tests" badge.
+builds Debug with `_ITERATOR_DEBUG_LEVEL=0` (below). Its test counts and
+its static leg's line coverage (OpenCppCoverage, see
+[Coverage](#coverage)) are the README's Windows badges.
 
 MSVC warns where GCC and Clang do not: C4459 (a local or parameter hiding a
 namespace-scope name, also one from a test or from `src/`), C4127 (a
@@ -366,8 +367,9 @@ u:EXAMPLE\jdoe`; `klist` then lists a service ticket for
 ### Linux only
 
 - The integration tests (`run_slapd.sh`, `run_openldap.sh`, `run_kdc.sh`,
-  `run_samba_ad.sh`), coverage (`run_coverage.sh`, Clang only and rejected
-  for clang-cl) and the fuzzers (configure stops on
+  `run_samba_ad.sh`), Clang coverage (`run_coverage.sh`, Clang only and
+  rejected for clang-cl; Windows has `run_coverage_windows.py`, see
+  [Coverage](#coverage)) and the fuzzers (configure stops on
   `JHETZ_LDAP_BUILD_FUZZERS`). The `*_fuzz_replay` tests do run on Windows.
 - `JHETZ_LDAP_SANITIZE` is ASan only on MSVC and clang-cl (no UBSan) and is
   refused with MinGW (no ASan runtime).
@@ -996,6 +998,50 @@ and constexpr functions a binary never emitted.
 A template that nothing instantiates generates no code, so it is missing
 from the report rather than shown as 0% (uncalled inline functions do show
 up, with zero counts).
+
+### Windows (OpenCppCoverage)
+
+`JHETZ_LDAP_COVERAGE` needs Clang's driver, so the MSVC build is measured
+from its PDBs instead, with [OpenCppCoverage](https://github.com/OpenCppCoverage/OpenCppCoverage)
+(`choco install opencppcoverage`), on an existing static Debug build:
+
+```powershell
+$env:PATH = "<vcpkg installed>\x64-windows\bin;$env:PATH"   # ICU, OpenSSL DLLs, as for ctest
+python tests/coverage/run_coverage_windows.py build/win
+```
+
+It takes the test executables from `ctest --show-only=json-v1 -LE
+integration` and runs each once, all its test cases in one process (under
+ctest, a process per test case would load the PDBs hundreds of times),
+with `--cover_children` (the `jhetz-ldapsearch` runs of the sync tests),
+`--sources` on `src\` and `include\` and `--modules` on the build directory
+(not ICU's and OpenSSL's DLLs). `BUILD_DIR/opencppcoverage/` gets one
+binary `.cov` per executable, merged into `cobertura.xml` and
+`html/index.html`. The script exits with the first failing executable's
+status; `OPENCPPCOVERAGE` names the tool if it is not on `PATH` or in
+Program Files. OpenCppCoverage counts lines only (no regions or branches),
+from the debug information, so the two percentages are close but not equal.
+
+### CI and the badges
+
+The README's coverage badges are line coverage of `src` and `include`,
+published like the test counts as shields.io endpoint files on the
+`badges` branch by each workflow's `badges` job (pushes to `main` only,
+the only jobs with `contents: write`; `.github/publish_badges.sh`):
+
+- Linux, `coverage-linux.json`: `ci.yml`'s `coverage` job runs
+  `run_coverage.sh` with Clang 23 on the unit and `net.*` tests (no
+  integration tests), and `.github/badges.py` reads `llvm-cov`'s
+  `summary.json`; the HTML report is the `coverage-report` artifact.
+- Windows, `coverage-windows.json`: `windows.yml`'s static MSVC leg runs
+  `run_coverage_windows.py` after its Test step, and `.github/badges.py`
+  reads `cobertura.xml`, counting each source line once across the
+  executables (covered if any ran it); the HTML report is the
+  `coverage-report-windows` artifact. This step does not fail the job: the
+  Test step decides it, and a coverage failure leaves the badge "unknown".
+
+Both use the same colors (`.github/badges.py`): brightgreen from 90%,
+green 80, yellowgreen 70, yellow 60, orange 50, red below.
 
 ### Accepted gaps
 
