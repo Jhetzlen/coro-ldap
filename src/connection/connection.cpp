@@ -3,7 +3,7 @@
 #include "jhetz/ldap/net/connect.hpp"
 
 #include "../format_util.hpp"
-#include "../test_access.hpp"
+#include "connection_access.hpp"
 #include "core.hpp"
 
 #include <cstddef>
@@ -27,13 +27,13 @@ using detail::no_connection;
 // ---------------------------------------------------------------- connection
 
 // NOLINTNEXTLINE(misc-const-correctness): it changes the connection's state, through core_
-void detail::test_access::set_next_message_id(connection &c, std::int32_t id) noexcept
+void detail::connection_access::set_next_message_id(connection &c, std::int32_t id) noexcept
 {
 	c.core_->set_next_message_id(id);
 }
 
 // NOLINTNEXTLINE(misc-const-correctness): it changes the connection's state, through core_
-void detail::set_close_hook(connection &c, std::move_only_function<void() noexcept> hook) noexcept
+void detail::connection_access::set_close_hook(connection &c, std::move_only_function<void() noexcept> hook) noexcept
 {
 	if (c.core_) {
 		detail::run_on_strand(
@@ -41,7 +41,7 @@ void detail::set_close_hook(connection &c, std::move_only_function<void() noexce
 	}
 }
 
-auto detail::accepts_requests(const connection &c) noexcept -> bool
+auto detail::connection_access::accepts_requests(const connection &c) noexcept -> bool
 {
 	return c.core_ && c.core_->published_accepts_requests();
 }

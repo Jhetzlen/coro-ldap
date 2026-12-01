@@ -237,7 +237,7 @@ class connection::core
 	// to reach maxInt without sending 2^31 requests.
 	void set_next_message_id(std::int32_t id) noexcept { next_id = id; }
 
-	// detail::set_close_hook: `hook` runs once, when shut() closes the connection.
+	// detail::connection_access::set_close_hook: `hook` runs once, when shut() closes the connection.
 	void set_close_hook(std::move_only_function<void() noexcept> hook) noexcept { close_hook = std::move(hook); }
 
 	// ---------------------------------------------------------------- snapshots

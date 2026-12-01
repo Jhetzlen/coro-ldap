@@ -886,7 +886,12 @@ that comes before that reply (the server was not authenticated, so
 layer, the context went to the layer (`take_security_layer()`) at the
 reply. The layer messages are pure functions
 (`detail::parse_gssapi_layer_offer`, `gssapi_select_layer`,
-`gssapi_layer_reply`), unit tested without Kerberos. GSS-API handles (names, credentials,
+`gssapi_layer_reply`, in src/sasl_gssapi_context.hpp, not the public
+header), unit tested without Kerberos. Test hooks stay out of the public
+headers the same way: SCRAM's fixed nonce and NTLM's fixed challenge and
+session key live behind each mechanism's private `impl`, reached by
+`detail::scram_access` / `detail::ntlm_access` (src/sasl_scram_impl.hpp,
+src/sasl_ntlm_impl.hpp). GSS-API handles (names, credentials,
 context, buffers) are owned by small RAII types; `gssapi.h` stays out of
 the public header (pimpl).
 
@@ -2792,7 +2797,7 @@ Implemented (steps 5a and 5b, `ldap::connection`, also in `jhetz_ldap`):
   strand. Since run_async dispatches, a writer or reader started on the
   strand runs at once, up to its first suspension.
   - Accessors (`is_open()`, `outstanding_count()`, `is_tls()`,
-    `security_layer()`, `bind_count()`, `detail::accepts_requests()`) read
+    `security_layer()`, `bind_count()`, `detail::connection_access::accepts_requests()`) read
     atomic snapshots that the strand publishes after each change
     (`core::publish()`); `close()` clears the open snapshot at once,
     before its posted work runs, and the others but `bind_count()` read
@@ -2806,7 +2811,7 @@ Implemented (steps 5a and 5b, `ldap::connection`, also in `jhetz_ldap`):
   - capy::strand cannot be entered synchronously (its lock is private), so
     the noexcept paths called off it, `connection::close()`, the
     destructors (connection, `search_stream`, `paged_search`,
-    `transaction`) and `detail::set_close_hook`, post their work
+    `transaction`) and `detail::connection_access::set_close_hook`, post their work
     (`detail::run_on_strand`), unless the calling thread runs the strand,
     or the io_context is stopped and the calling thread is not inside its
     `run()`: then the work runs inline. `stopped()` is true from `stop()`
@@ -3223,7 +3228,7 @@ and read through `detail::lease_access`.
   another lease has an operation outstanding, `unbind()` / `close()` end
   it for all. A connection whose `unbind()` has begun takes no more
   requests although `is_open()` stays true until the UnbindRequest is
-  written: the pool tests `detail::accepts_requests()`, so it is retired
+  written: the pool tests `detail::connection_access::accepts_requests()`, so it is retired
   (`closed`) and never handed out again. A failed bind silently drops
   them all to anonymous. Hence `acquire_exclusive() ->
   task<result<exclusive_lease>>`: an idle connection, else a new one
@@ -3268,7 +3273,7 @@ and read through `detail::lease_access`.
   for `connection_options::start_tls`) and `session_setup` together are
   the attempt: any failure counts against the server. Backoff per server,
   full jitter: uniform in `[0, d]`, `d = min(max, initial *
-  multiplier^(failures - 1))` (`detail::backoff_delay`; a multiplier below
+  multiplier^(failures - 1))` (`detail::backoff_delay`, src/client/backoff.hpp; a multiplier below
   1 counts as 1), reset by a success. A failure episode counts once: an
   attempt that fails after a concurrent attempt to the same server
   recorded a failure since it began (`server_state::episode`) adds
@@ -3281,7 +3286,7 @@ and read through `detail::lease_access`.
   returned, removed or closed, an attempt ending, `close()`; and, while
   it waits for a slot, the first `max_lifetime` expiry), bounded by
   `acquire_timeout`. A pooled connection reports its closing, however it
-  happens, through `detail::set_close_hook` (a hook the connection runs
+  happens, through `detail::connection_access::set_close_hook` (a hook the connection runs
   once from `shut()`), so a waiter wakes when a leased connection dies.
   When the earliest backoff ends after the deadline it fails at once with
   the last error (or the last error of the server whose backoff ends

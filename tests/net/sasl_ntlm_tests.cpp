@@ -28,22 +28,6 @@
 #include <utility>
 #include <vector>
 
-namespace jhetz::ldap::detail {
-
-struct ntlm_test_access
-{
-	static auto with_challenge(std::string username,
-	  std::string password,
-	  sasl_ntlm_options options,
-	  const ntlm_challenge &client_challenge) -> sasl_ntlm
-	{
-		return { std::move(username), password, std::move(options), client_challenge };
-	}
-	static void set_session_key(sasl_ntlm &mech, const ntlm_key &key) { mech.fixed_session_key_ = key; }
-};
-
-}// namespace jhetz::ldap::detail
-
 namespace ldap = jhetz::ldap;
 namespace detail = jhetz::ldap::detail;
 namespace net = jhetz::ldap::net;
@@ -295,7 +279,7 @@ TEST_CASE("ntlm: ALWAYS_SIGN without a security layer, as Active Directory needs
 	constexpr std::uint32_t layer_bits =
 	  detail::ntlmssp_negotiate_sign | detail::ntlmssp_negotiate_seal | detail::ntlmssp_negotiate_key_exch;
 	const auto exchange = [&](std::uint32_t server_flags) {
-		auto mech = detail::ntlm_test_access::with_challenge("CORP\\jdoe", "secret", {}, spec_client_challenge);
+		auto mech = detail::ntlm_access::with_challenge("CORP\\jdoe", "secret", {}, spec_client_challenge);
 		mech.prepare(tls);
 		auto first = mech.start();
 		REQUIRE(first.has_value());
@@ -330,7 +314,7 @@ TEST_CASE("ntlm: an NTLMv2 bind checked by the server", "[net][sasl][ntlm]")
 {
 	const std::string password = "p\xC3\xA4sswort\xE2\x82\xAC";// "pässwort€"
 	const std::string challenge = dc_challenge();
-	auto mech = detail::ntlm_test_access::with_challenge("EXAMPLE\\j\xC3\xB6rg",
+	auto mech = detail::ntlm_access::with_challenge("EXAMPLE\\j\xC3\xB6rg",
 	  password,
 	  { .workstation = "WS01", .target = "ldap/dc1.example.org", .require_tls = false },
 	  spec_client_challenge);
@@ -428,7 +412,7 @@ TEST_CASE("ntlm: user names, domains and random client challenges", "[net][sasl]
 	SECTION("without the server's MsvAvTimestamp: the current time and the LMv2 response")
 	{
 		const std::string no_time = dc_challenge(dc_flags, false);
-		auto mech = detail::ntlm_test_access::with_challenge("CORP\\jdoe", "secret", plain, spec_client_challenge);
+		auto mech = detail::ntlm_access::with_challenge("CORP\\jdoe", "secret", plain, spec_client_challenge);
 		const std::string authenticate = bind(mech, no_time);
 		auto auth = ldap::testing::parse_ntlm_authenticate(authenticate);
 		REQUIRE(auth.has_value());
@@ -493,7 +477,7 @@ TEST_CASE("ntlm: a golden AUTHENTICATE_MESSAGE from an independent implementatio
 	CHECK(hex(dc_challenge()) == hex(challenge));
 
 	const auto hash = cert_hash();
-	auto mech = detail::ntlm_test_access::with_challenge(
+	auto mech = detail::ntlm_access::with_challenge(
 	  "CORP\\j\xC3\xB6rg", "p\xC3\xA4sswort\xE2\x82\xAC", { .workstation = "WS01" }, spec_client_challenge);
 	mech.prepare({ .host = "dc1.example.org",
 	  .tls = true,
@@ -540,7 +524,7 @@ TEST_CASE("ntlm: channel binding over TLS", "[sasl][ntlm]")
 
 	SECTION("MsvAvChannelBindings over tls-server-end-point, the default target")
 	{
-		auto mech = detail::ntlm_test_access::with_challenge("CORP\\jdoe", "secret", {}, spec_client_challenge);
+		auto mech = detail::ntlm_access::with_challenge("CORP\\jdoe", "secret", {}, spec_client_challenge);
 		CHECK(hex(exchange(mech, tls)) == with(str(expected_bindings_hash), "ldap/dc1.example.org"));
 		CHECK(mech.channel_binding_used() == ldap::channel_binding_type::tls_server_end_point);
 	}
@@ -950,11 +934,11 @@ TEST_CASE("ntlm: a golden security layer from an independent implementation", "[
 	CHECK(hex(dc_challenge(dc_flags | layer_flags)) == hex(challenge));
 
 	// require_tls stays true: the layer stands in for it.
-	auto mech = detail::ntlm_test_access::with_challenge("CORP\\j\xC3\xB6rg",
+	auto mech = detail::ntlm_access::with_challenge("CORP\\j\xC3\xB6rg",
 	  "p\xC3\xA4sswort\xE2\x82\xAC",
 	  { .workstation = "WS01", .security_layer = ldap::sasl_protection::confidentiality },
 	  spec_client_challenge);
-	detail::ntlm_test_access::set_session_key(mech, test_session_key);
+	detail::ntlm_access::set_session_key(mech, test_session_key);
 	mech.prepare({ .host = "dc1.example.org" });
 	auto first = mech.start();
 	REQUIRE(first.has_value());

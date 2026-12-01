@@ -413,81 +413,124 @@ namespace detail {
 
 }// namespace detail
 
+// Members behind a pointer: the header shows no credentials, keys or
+// test hooks (detail::ntlm_access).
+struct sasl_ntlm::impl
+{
+	std::string username_;
+	std::string password_;
+	sasl_ntlm_options options_;
+	std::optional<std::array<unsigned char, challenge_size>> fixed_client_challenge_;// tests
+	std::string host_;// from prepare()
+	bool tls_ = false;// from prepare()
+	// The channel bindings' application data; empty: none.
+	std::string binding_data_;
+	// Why the TLS connection cannot be bound.
+	std::string binding_error_;
+	state state_ = state::idle;
+	std::string negotiate_;// the NEGOTIATE_MESSAGE sent, for the MIC
+	std::string user_;// UTF-16LE
+	std::string domain_;// UTF-16LE
+	std::string workstation_;// UTF-16LE
+	std::string target_;// UTF-16LE; empty: no MsvAvTargetName
+	std::array<unsigned char, key_size> response_key_{};// NTOWFv2, wiped once used
+	std::optional<std::array<unsigned char, key_size>> fixed_session_key_;// tests
+	// The negotiated layer, until taken.
+	std::unique_ptr<sasl_security_layer> layer_;
+};
+
 sasl_ntlm::sasl_ntlm(std::string username, std::string password, sasl_ntlm_options options)
-  : sasl_ntlm(std::move(username), password, std::move(options), std::nullopt)
-{}
+  : impl_(std::make_unique<impl>())
+{
+	impl_->username_ = std::move(username);
+	impl_->password_ = password;
+	impl_->options_ = std::move(options);
+	wipe_string(password);// copied to impl_->password_
+}
 
 sasl_ntlm::sasl_ntlm(std::string username,
-  std::string &password,
+  std::string password,
   sasl_ntlm_options options,
-  std::optional<detail::ntlm_challenge> client_challenge)
-  : username_(std::move(username)), password_(password), options_(std::move(options)),
-	fixed_client_challenge_(client_challenge)
+  const std::array<unsigned char, challenge_size> &client_challenge)
+  : sasl_ntlm(std::move(username), std::move(password), std::move(options))
 {
-	wipe_string(password);// copied to password_
+	impl_->fixed_client_challenge_ = client_challenge;
+}
+
+void detail::ntlm_access::set_session_key(sasl_ntlm &mech, const ntlm_key &key)
+{
+	mech.impl_->fixed_session_key_ = key;
+}
+
+auto sasl_ntlm::channel_binding_used() const noexcept -> std::optional<channel_binding_type>
+{
+	if (impl_->state_ == state::idle || impl_->binding_data_.empty()) {
+		return std::nullopt;
+	}
+	return channel_binding_type::tls_server_end_point;
 }
 
 sasl_ntlm::~sasl_ntlm()
 {
 	wipe();
-	wipe_string(password_);
+	wipe_string(impl_->password_);
 }
 
 void sasl_ntlm::wipe() noexcept
 {
-	OPENSSL_cleanse(response_key_.data(), response_key_.size());
-	negotiate_.clear();
-	layer_.reset();
+	OPENSSL_cleanse(impl_->response_key_.data(), impl_->response_key_.size());
+	impl_->negotiate_.clear();
+	impl_->layer_.reset();
 }
 
 void sasl_ntlm::prepare(const sasl_bind_context &context)
 {
-	host_ = context.host;
-	tls_ = context.tls;
-	binding_data_.clear();
-	binding_error_.clear();
-	if (!tls_ || options_.channel_binding == ntlm_channel_binding::none) {
+	impl_->host_ = context.host;
+	impl_->tls_ = context.tls;
+	impl_->binding_data_.clear();
+	impl_->binding_error_.clear();
+	if (!impl_->tls_ || impl_->options_.channel_binding == ntlm_channel_binding::none) {
 		return;
 	}
 	// No fallback to no bindings without a hash.
 	if (context.bindings.tls_server_end_point.empty()) {
-		binding_error_ =
+		impl_->binding_error_ =
 		  "the TLS connection has no tls-server-end-point channel binding data (no hash for the "
 		  "server's certificate, e.g. Ed25519 or Ed448, or no certificate)";
 		return;
 	}
-	binding_data_ =
+	impl_->binding_data_ =
 	  prefixed_channel_binding(channel_binding_type::tls_server_end_point, context.bindings.tls_server_end_point);
 }
 
 auto sasl_ntlm::start() -> result<std::optional<std::string>>
 {
-	state_ = state::idle;
+	impl_->state_ = state::idle;
 	wipe();
-	if (options_.security_layer != sasl_protection::none) {
+	if (impl_->options_.security_layer != sasl_protection::none) {
 		// A layer stands in for TLS, and Active Directory refuses one over
 		// TLS (MS-ADTS section 5.1.1.1.2).
-		if (tls_) {
+		if (impl_->tls_) {
 			return fail(client_errc::security_layer_unavailable,
 			  "a SASL security layer cannot be used over TLS (Active Directory refuses one there; "
 			  "sasl_ntlm_options::security_layer)");
 		}
-		if (options_.max_receive_size < detail::ntlm_signature_size) {
+		if (impl_->options_.max_receive_size < detail::ntlm_signature_size) {
 			return input_error(detail::format("max_receive_size {} out of range (16 to {})",
-			  options_.max_receive_size,
+			  impl_->options_.max_receive_size,
 			  std::numeric_limits<std::uint32_t>::max()));
 		}
-	} else if (options_.require_tls && !tls_) {
+	} else if (impl_->options_.require_tls && !impl_->tls_) {
 		return fail(
 		  client_errc::tls_required, "NTLM needs a TLS-protected connection (sasl_ntlm_options::require_tls)");
 	}
-	if (!binding_error_.empty()) {
-		return fail(client_errc::tls_required, binding_error_);
+	if (!impl_->binding_error_.empty()) {
+		return fail(client_errc::tls_required, impl_->binding_error_);
 	}
-	auto [user, domain] = split_user(username_);
-	if (!options_.domain.empty()) {
-		user = username_;
-		domain = options_.domain;
+	auto [user, domain] = split_user(impl_->username_);
+	if (!impl_->options_.domain.empty()) {
+		user = impl_->username_;
+		domain = impl_->options_.domain;
 	}
 	if (user.empty()) {
 		return input_error("empty user name");
@@ -500,45 +543,45 @@ auto sasl_ntlm::start() -> result<std::optional<std::string>>
 		out = std::move(*u);
 		return {};
 	};
-	if (auto r = convert(user, "the user name", user_); !r) {
+	if (auto r = convert(user, "the user name", impl_->user_); !r) {
 		return std::unexpected(std::move(r.error()));
 	}
-	if (auto r = convert(domain, "the domain", domain_); !r) {
+	if (auto r = convert(domain, "the domain", impl_->domain_); !r) {
 		return std::unexpected(std::move(r.error()));
 	}
-	if (auto r = convert(options_.workstation, "the workstation", workstation_); !r) {
+	if (auto r = convert(impl_->options_.workstation, "the workstation", impl_->workstation_); !r) {
 		return std::unexpected(std::move(r.error()));
 	}
-	std::string spn = options_.target;
-	if (spn.empty() && !host_.empty()) {
-		spn = "ldap/" + host_;
+	std::string spn = impl_->options_.target;
+	if (spn.empty() && !impl_->host_.empty()) {
+		spn = "ldap/" + impl_->host_;
 	}
-	if (auto r = convert(spn, "the target", target_); !r) {
+	if (auto r = convert(spn, "the target", impl_->target_); !r) {
 		return std::unexpected(std::move(r.error()));
 	}
-	if (target_.size() > max_av_length) {
+	if (impl_->target_.size() > max_av_length) {
 		return input_error("the target is longer than 65535 octets in UTF-16");
 	}
 	// The password last: NTOWFv2 needs only it, the user and the domain.
-	if (auto r = detail::ntowfv2(password_, user, domain, response_key_); !r) {
+	if (auto r = detail::ntowfv2(impl_->password_, user, domain, impl_->response_key_); !r) {
 		wipe();
 		return std::unexpected(std::move(r.error()));
 	}
-	negotiate_ = detail::encode_ntlm_negotiate(requested_flags(options_.security_layer), client_version);
-	state_ = state::sent_negotiate;
-	return std::optional<std::string>(negotiate_);
+	impl_->negotiate_ = detail::encode_ntlm_negotiate(requested_flags(impl_->options_.security_layer), client_version);
+	impl_->state_ = state::sent_negotiate;
+	return std::optional<std::string>(impl_->negotiate_);
 }
 
 auto sasl_ntlm::step(std::optional<std::string_view> challenge) -> result<std::optional<std::string>>
 {
-	if (state_ != state::sent_negotiate) {
+	if (impl_->state_ != state::sent_negotiate) {
 		return refused("a challenge after the AUTHENTICATE_MESSAGE");
 	}
 	// Whatever happens below, this exchange is over: only success leads on
 	// to complete().
-	state_ = state::idle;
-	const wiped_key response_key(response_key_);
-	OPENSSL_cleanse(response_key_.data(), response_key_.size());
+	impl_->state_ = state::idle;
+	const wiped_key response_key(impl_->response_key_);
+	OPENSSL_cleanse(impl_->response_key_.data(), impl_->response_key_.size());
 	if (!challenge) {
 		return fail(client_errc::decode_error, "no CHALLENGE_MESSAGE");
 	}
@@ -556,33 +599,33 @@ auto sasl_ntlm::step(std::optional<std::string_view> challenge) -> result<std::o
 	if ((c.negotiate_flags & detail::ntlmssp_negotiate_target_info) == 0 || c.target_info.empty()) {
 		return refused("the server does not offer NTLMv2 (no TargetInfo in the CHALLENGE_MESSAGE)");
 	}
-	const bool layer = options_.security_layer != sasl_protection::none;
-	const std::uint32_t flags = requested_flags(options_.security_layer);
-	if (auto granted = layer_granted(options_.security_layer, c.negotiate_flags); !granted) {
+	const bool layer = impl_->options_.security_layer != sasl_protection::none;
+	const std::uint32_t flags = requested_flags(impl_->options_.security_layer);
+	if (auto granted = layer_granted(impl_->options_.security_layer, c.negotiate_flags); !granted) {
 		return std::unexpected(std::move(granted.error()));
 	}
 
 	// Over TLS the hash, or nothing with ntlm_channel_binding::none; without
 	// TLS, Z(16).
 	std::optional<ntlm_key> bindings;
-	if (!binding_data_.empty()) {
-		auto h = detail::ntlm_channel_bindings_hash(binding_data_);
+	if (!impl_->binding_data_.empty()) {
+		auto h = detail::ntlm_channel_bindings_hash(impl_->binding_data_);
 		if (!h) {
 			return std::unexpected(std::move(h.error()));
 		}
 		bindings = *h;
-	} else if (!tls_) {
+	} else if (!impl_->tls_) {
 		bindings.emplace();
 	}
 	const auto server_time = detail::ntlm_timestamp(c.target_info);
 	const std::uint64_t time = server_time.value_or(now_filetime());
 	ntlm_challenge client_challenge{};
-	if (fixed_client_challenge_) {
-		client_challenge = *fixed_client_challenge_;
+	if (impl_->fixed_client_challenge_) {
+		client_challenge = *impl_->fixed_client_challenge_;
 	} else if (RAND_bytes(client_challenge.data(), static_cast<int>(client_challenge.size())) != 1) {
 		return library_error("OpenSSL RAND_bytes failed");
 	}
-	const auto info = detail::ntlm_client_target_info(c.target_info, true, bindings, target_);
+	const auto info = detail::ntlm_client_target_info(c.target_info, true, bindings, impl_->target_);
 	detail::ntlm_responses responses;
 	auto computed = detail::ntlm_compute_response(response_key.bytes,
 	  c.server_challenge,
@@ -603,8 +646,8 @@ auto sasl_ntlm::step(std::optional<std::string_view> challenge) -> result<std::o
 	wiped_key exported(key_exchange_key.bytes);
 	std::string encrypted_random_session_key;
 	if (layer) {
-		if (fixed_session_key_) {
-			exported.bytes = *fixed_session_key_;
+		if (impl_->fixed_session_key_) {
+			exported.bytes = *impl_->fixed_session_key_;
 		} else if (RAND_bytes(exported.bytes.data(), static_cast<int>(exported.bytes.size())) != 1) {
 			return library_error("OpenSSL RAND_bytes failed");
 		}
@@ -616,9 +659,9 @@ auto sasl_ntlm::step(std::optional<std::string_view> challenge) -> result<std::o
 	const detail::ntlm_authenticate_message message{
 		.lm_challenge_response = std::move(responses.lm_challenge_response),
 		.nt_challenge_response = std::move(responses.nt_challenge_response),
-		.domain_name = domain_,
-		.user_name = user_,
-		.workstation = workstation_,
+		.domain_name = impl_->domain_,
+		.user_name = impl_->user_,
+		.workstation = impl_->workstation_,
 		.encrypted_random_session_key = std::move(encrypted_random_session_key),
 		// The flags both sides set, and the Version this message carries;
 		// ALWAYS_SIGN even when the server did not echo it (see client_flags).
@@ -634,7 +677,9 @@ auto sasl_ntlm::step(std::optional<std::string_view> challenge) -> result<std::o
 	// MIC = HMAC_MD5(ExportedSessionKey, ConcatenationOf(NEGOTIATE_MESSAGE,
 	//   CHALLENGE_MESSAGE, AUTHENTICATE_MESSAGE)), its own field zero.
 	ntlm_key mic{};// not secret: it goes on the wire
-	if (auto r = detail::ntlm_hmac_md5(exported.bytes, negotiate_ + std::string(*challenge) + *authenticate, mic); !r) {
+	if (auto r =
+		  detail::ntlm_hmac_md5(exported.bytes, impl_->negotiate_ + std::string(*challenge) + *authenticate, mic);
+	  !r) {
 		return std::unexpected(std::move(r.error()));
 	}
 	std::ranges::copy(
@@ -653,20 +698,20 @@ auto sasl_ntlm::step(std::optional<std::string_view> challenge) -> result<std::o
 			return std::unexpected(std::move(r.error()));
 		}
 		// Always sealed: an LDAP DC treats SIGN as SEAL.
-		layer_ = std::make_unique<detail::ntlm_security_layer>(
-		  keys, sasl_protection::confidentiality, options_.max_receive_size);
+		impl_->layer_ = std::make_unique<detail::ntlm_security_layer>(
+		  keys, sasl_protection::confidentiality, impl_->options_.max_receive_size);
 	}
-	negotiate_.clear();
-	state_ = state::sent_authenticate;
+	impl_->negotiate_.clear();
+	impl_->state_ = state::sent_authenticate;
 	return std::optional<std::string>(std::move(*authenticate));
 }
 
-auto sasl_ntlm::take_security_layer() -> std::unique_ptr<sasl_security_layer> { return std::move(layer_); }
+auto sasl_ntlm::take_security_layer() -> std::unique_ptr<sasl_security_layer> { return std::move(impl_->layer_); }
 
 auto sasl_ntlm::complete(std::optional<std::string_view> server_creds) -> result<void>
 {
 	(void)server_creds;
-	if (state_ != state::sent_authenticate) {
+	if (impl_->state_ != state::sent_authenticate) {
 		return refused("the server reported success before the exchange was complete");
 	}
 	return {};

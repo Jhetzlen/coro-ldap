@@ -1,11 +1,11 @@
 // SASL binds (connection::sasl_bind) against the scripted mock server.
+#include "../../src/sasl_scram_impl.hpp"
 #include "jhetz/ldap/connection.hpp"
 #include "jhetz/ldap/extended_operations.hpp"
 #include "jhetz/ldap/sasl.hpp"
 #include "jhetz/ldap/sasl_scram.hpp"
 #include "mock_ldap.hpp"
 #include "net_test_support.hpp"
-#include "scram_test_access.hpp"
 
 #include <boost/corosio/backend.hpp>
 #include <boost/corosio/delay.hpp>
@@ -489,7 +489,7 @@ TEST_CASE("sasl: SCRAM-SHA-256 with the RFC 7677 test vector", "[net][sasl][scra
 	constexpr std::string_view client_final =
 	  "c=biws,r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,p=dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ=";
 	constexpr std::string_view server_final = "v=6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4=";
-	auto mech = ldap::detail::scram_test_access::with_nonce("user", "pencil", "", "rOprNGfwEbeRWgbNEkqO");
+	auto mech = ldap::detail::scram_access::with_nonce("user", "pencil", "", "rOprNGfwEbeRWgbNEkqO");
 
 	SECTION("server-final-message with the success result")
 	{
@@ -852,7 +852,7 @@ TEST_CASE("sasl: offloaded steps under locking_mode::unsafe_io", "[net][sasl][of
 		constexpr std::string_view server_final = "v=6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4=";
 		mock_ldap m(unsafe_io, timeout);
 		m.serve({ answer({ sasl_resp(1, 14, server_first) }), answer({ sasl_resp(2, 0, server_final) }) });
-		auto scram = ldap::detail::scram_test_access::with_nonce(
+		auto scram = ldap::detail::scram_access::with_nonce(
 		  "user", "pencil", ldap::sasl_scram_options{ .offload_above_iterations = 0 }, "rOprNGfwEbeRWgbNEkqO");
 		offload_recorder mech(scram);
 		REQUIRE(m.run(m.conn.sasl_bind(mech)).has_value());
@@ -871,7 +871,7 @@ TEST_CASE("sasl: SCRAM-SHA-256 runs a costly PBKDF2 off the I/O thread", "[net][
 	// system tick (Windows), not only at 1 ms.
 	constexpr std::string_view server_first = "r=fixednoncesrv,s=QSXCR+Q6sek8bf92,i=1000000";
 	// The expected client-final-message, from step() on the calling thread.
-	auto direct = ldap::detail::scram_test_access::with_nonce("user", "pencil", "", "fixednonce");
+	auto direct = ldap::detail::scram_access::with_nonce("user", "pencil", "", "fixednonce");
 	REQUIRE(direct.start().has_value());
 	auto expected = direct.step(server_first);
 	REQUIRE(expected.has_value());
@@ -879,7 +879,7 @@ TEST_CASE("sasl: SCRAM-SHA-256 runs a costly PBKDF2 off the I/O thread", "[net][
 
 	mock_ldap m;
 	m.serve({ answer({ sasl_resp(1, 14, server_first) }), answer({ sasl_resp(2, 49) }) });
-	auto mech = ldap::detail::scram_test_access::with_nonce("user", "pencil", "", "fixednonce");
+	auto mech = ldap::detail::scram_access::with_nonce("user", "pencil", "", "fixednonce");
 	outcome<ldap::result<ldap::connection>> bind;
 	spawn(m.ioc, m.conn.sasl_bind(mech), bind);
 	int ticks = 0;// while the server waits for the client-final-message
@@ -913,7 +913,7 @@ TEST_CASE("sasl: SCRAM-SHA-256 under locking_mode::unsafe", "[net][sasl][scram][
 	constexpr std::string_view server_final = "v=6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4=";
 	mock_ldap m(corosio::io_context_options{ .locking = corosio::locking_mode::unsafe });
 	m.serve({ answer({ sasl_resp(1, 14, server_first) }), answer({ sasl_resp(2, 0, server_final) }) });
-	auto mech = ldap::detail::scram_test_access::with_nonce(
+	auto mech = ldap::detail::scram_access::with_nonce(
 	  "user", "pencil", ldap::sasl_scram_options{ .offload_above_iterations = 0 }, "rOprNGfwEbeRWgbNEkqO");
 	REQUIRE(m.run(m.conn.sasl_bind(mech)).has_value());
 	m.check_server();
@@ -934,10 +934,10 @@ TEST_CASE("sasl: SCRAM-SHA-256 offloaded, then cached", "[net][sasl][scram][offl
 	  answer({ sasl_resp(2, 0, server_final) }),
 	  answer({ sasl_resp(3, 14, server_first) }),
 	  answer({ sasl_resp(4, 0, server_final) }) });
-	auto mech = ldap::detail::scram_test_access::with_nonce(
+	auto mech = ldap::detail::scram_access::with_nonce(
 	  "user", "pencil", ldap::sasl_scram_options{ .offload_above_iterations = 0 }, "rOprNGfwEbeRWgbNEkqO");
 	REQUIRE(m.run(m.conn.sasl_bind(mech)).has_value());
-	CHECK(ldap::detail::scram_test_access::cached_iterations(mech) == 4096);
+	CHECK(ldap::detail::scram_access::cached_iterations(mech) == 4096);
 	REQUIRE(m.run(m.conn.sasl_bind(mech)).has_value());
 	m.check_server();
 	REQUIRE(m.log.received.size() == 4);

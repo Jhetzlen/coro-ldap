@@ -194,10 +194,6 @@ namespace detail {
 	struct pooled_connection;
 	struct lease_access;
 
-	// unit * min(max, initial * multiplier^(failures - 1)), unit in [0, 1].
-	[[nodiscard]] auto backoff_delay(const backoff_options &options, std::size_t failures, double unit) noexcept
-	  -> std::chrono::milliseconds;
-
 	struct test_access;
 }// namespace detail
 

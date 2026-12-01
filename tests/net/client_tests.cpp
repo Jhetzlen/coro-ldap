@@ -1,5 +1,6 @@
 // ldap::client against scripted in-process servers (the n-th script on the
 // n-th connection), with the jitter fixed.
+#include "../../src/client/backoff.hpp"
 #include "../../src/test_access.hpp"
 #include "../unit/counting_resource.hpp"
 #include "jhetz/ldap/ad/controls.hpp"

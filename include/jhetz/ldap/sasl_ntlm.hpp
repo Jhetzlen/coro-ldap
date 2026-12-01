@@ -18,7 +18,7 @@
 namespace jhetz::ldap {
 
 namespace detail {
-	struct ntlm_test_access;// defined by the tests only
+	struct ntlm_access;// src/sasl_ntlm_impl.hpp
 }
 
 enum class ntlm_channel_binding : std::uint8_t {
@@ -66,50 +66,25 @@ class sasl_ntlm final : public sasl_mechanism
 	// With a security layer: the layer, once.
 	[[nodiscard]] auto take_security_layer() -> std::unique_ptr<sasl_security_layer> override;
 	// tls_server_end_point when the exchange carries channel bindings.
-	[[nodiscard]] auto channel_binding_used() const noexcept -> std::optional<channel_binding_type> override
-	{
-		if (state_ == state::idle || binding_data_.empty()) {
-			return std::nullopt;
-		}
-		return channel_binding_type::tls_server_end_point;
-	}
+	[[nodiscard]] auto channel_binding_used() const noexcept -> std::optional<channel_binding_type> override;
 
   private:
-	friend struct detail::ntlm_test_access;
+	friend struct detail::ntlm_access;
 	static constexpr std::size_t key_size = 16;
 	static constexpr std::size_t challenge_size = 8;
 
-	// Tests only: a fixed ClientChallenge. Wipes `password`.
+	// detail::ntlm_access: a fixed ClientChallenge.
 	sasl_ntlm(std::string username,
-	  std::string &password,
+	  std::string password,
 	  sasl_ntlm_options options,
-	  std::optional<std::array<unsigned char, challenge_size>> client_challenge);
+	  const std::array<unsigned char, challenge_size> &client_challenge);
 
 	enum class state : std::uint8_t { idle, sent_negotiate, sent_authenticate };
+	struct impl;// the credentials, the exchange's state and the layer
 
 	void wipe() noexcept;
 
-	std::string username_;
-	std::string password_;
-	sasl_ntlm_options options_;
-	std::optional<std::array<unsigned char, challenge_size>> fixed_client_challenge_;
-	std::string host_;// from prepare()
-	bool tls_ = false;// from prepare()
-	// The channel bindings' application data; empty: none.
-	std::string binding_data_;
-	// Why the TLS connection cannot be bound.
-	std::string binding_error_;
-	state state_ = state::idle;
-	std::string negotiate_;// the NEGOTIATE_MESSAGE sent, for the MIC
-	std::string user_;// UTF-16LE
-	std::string domain_;// UTF-16LE
-	std::string workstation_;// UTF-16LE
-	std::string target_;// UTF-16LE; empty: no MsvAvTargetName
-	std::array<unsigned char, key_size> response_key_{};// NTOWFv2, wiped once used
-	// Tests only: a fixed ExportedSessionKey.
-	std::optional<std::array<unsigned char, key_size>> fixed_session_key_;
-	// The negotiated layer, until taken.
-	std::unique_ptr<sasl_security_layer> layer_;
+	std::unique_ptr<impl> impl_;
 };
 
 }// namespace jhetz::ldap

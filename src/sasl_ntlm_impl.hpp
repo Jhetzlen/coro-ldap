@@ -14,6 +14,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace jhetz::ldap::detail {
@@ -101,6 +102,20 @@ class ntlm_security_layer final : public sasl_security_layer
 	ntlm_rc4 server_handle_;
 	std::uint64_t send_seq_num_ = 0;
 	std::uint64_t receive_seq_num_ = 0;
+};
+
+// sasl_ntlm's hooks for the tests: a fixed ClientChallenge and
+// ExportedSessionKey.
+struct ntlm_access
+{
+	static auto with_challenge(std::string username,
+	  std::string password,
+	  sasl_ntlm_options options,
+	  const ntlm_challenge &client_challenge) -> sasl_ntlm
+	{
+		return { std::move(username), std::move(password), std::move(options), client_challenge };
+	}
+	static void set_session_key(sasl_ntlm &mech, const ntlm_key &key);
 };
 
 }// namespace jhetz::ldap::detail

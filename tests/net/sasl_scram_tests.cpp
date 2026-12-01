@@ -1,8 +1,8 @@
 // SCRAM-SHA-256 driven directly: the RFC 7677 vector, input preparation and
 // the rejections.
+#include "../../src/sasl_scram_impl.hpp"
 #include "../unit/test_util.hpp"
 #include "jhetz/ldap/sasl_scram.hpp"
-#include "scram_test_access.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
@@ -38,7 +38,7 @@ constexpr std::string_view rfc_server_final = "v=6rriTRBi23WpRR/wtup+mMhUZUn/dB5
 
 auto rfc_mech(std::string password = "pencil") -> ldap::sasl_scram_sha256
 {
-	return ldap::detail::scram_test_access::with_nonce("user", std::move(password), "", std::string(rfc_nonce));
+	return ldap::detail::scram_access::with_nonce("user", std::move(password), "", std::string(rfc_nonce));
 }
 
 // The response of a start() or step() that must succeed with one.
@@ -116,7 +116,7 @@ TEST_CASE("scram: the RFC 7677 test vector", "[sasl][scram][rfc]")
 TEST_CASE("scram: escaping and the authorization identity", "[sasl][scram]")
 {
 	// Expected values computed with Python's hashlib (PBKDF2-HMAC-SHA-256).
-	auto m = ldap::detail::scram_test_access::with_nonce("j=d,oe", "pencil", "dn:uid=jdoe,dc=example", "fixednonce");
+	auto m = ldap::detail::scram_access::with_nonce("j=d,oe", "pencil", "dn:uid=jdoe,dc=example", "fixednonce");
 	CHECK(response(m.start()) == std::string("n,a=dn:uid=3Djdoe=2Cdc=3Dexample,n=j=3Dd=2Coe,r=fixednonce"));
 	CHECK(response(m.step("r=fixednoncesrv,s=QSXCR+Q6sek8bf92,i=4096"))
 		  == std::string("c=bixhPWRuOnVpZD0zRGpkb2U9MkNkYz0zRGV4YW1wbGUs,r=fixednoncesrv,p=31crlYM8R5NoEgzgx/"
@@ -128,7 +128,7 @@ TEST_CASE("scram: a GS2 header with one byte past a base64 group", "[sasl][scram
 {
 	// "n,a=u:bob," is 10 bytes (1 mod 3), so c= ends in "=="; checked with
 	// `printf 'n,a=u:bob,' | base64`. Proof and signature from Python's hashlib.
-	auto m = ldap::detail::scram_test_access::with_nonce("user", "pencil", "u:bob", "fixednonce");
+	auto m = ldap::detail::scram_access::with_nonce("user", "pencil", "u:bob", "fixednonce");
 	CHECK(response(m.start()) == "n,a=u:bob,n=user,r=fixednonce");
 	CHECK(response(m.step("r=fixednoncesrv,s=QSXCR+Q6sek8bf92,i=4096"))
 		  == "c=bixhPXU6Ym9iLA==,r=fixednoncesrv,p=jpj8q4xge3eOzcY2SZneuFcJZQ2ClSsgmvemVL61f8s=");
@@ -160,7 +160,7 @@ namespace {
 // The username as start() sends it (SASLprep'ed and escaped).
 auto sent_username(std::string username) -> std::string
 {
-	auto m = ldap::detail::scram_test_access::with_nonce(std::move(username), "pencil", "", "fixednonce");
+	auto m = ldap::detail::scram_access::with_nonce(std::move(username), "pencil", "", "fixednonce");
 	const std::string first = response(m.start());
 	REQUIRE_THAT(first, StartsWith("n,,n="));
 	REQUIRE_THAT(first, Catch::Matchers::EndsWith(",r=fixednonce"));
@@ -171,7 +171,7 @@ auto sent_username(std::string username) -> std::string
 // server-first-message).
 auto client_final_for(std::string password) -> std::string
 {
-	auto m = ldap::detail::scram_test_access::with_nonce("user", std::move(password), "", "fixednonce");
+	auto m = ldap::detail::scram_access::with_nonce("user", std::move(password), "", "fixednonce");
 	REQUIRE(m.start().has_value());
 	return response(m.step("r=fixednoncesrv,s=QSXCR+Q6sek8bf92,i=4096"));
 }
@@ -349,11 +349,11 @@ TEST_CASE("scram: SASLprep rejections and input checks", "[sasl][scram]")
 		   std::string_view("\xF0\x9F\x98\x80"),// U+1F600
 		 }) {
 		INFO("bytes " << hex(ok));
-		auto m = ldap::detail::scram_test_access::with_nonce("user", "pencil", "u:" + std::string(ok), "fixednonce");
+		auto m = ldap::detail::scram_access::with_nonce("user", "pencil", "u:" + std::string(ok), "fixednonce");
 		CHECK(response(m.start()) == "n,a=u:" + std::string(ok) + ",n=user,r=fixednonce");
 	}
 	{
-		auto m = ldap::detail::scram_test_access::with_nonce(
+		auto m = ldap::detail::scram_access::with_nonce(
 		  "user", "pencil", "dn:cn=J\xC3\xB6rg \xEF\xBC\xAA,dc=example", "fixednonce");
 		CHECK(response(m.start()) == "n,a=dn:cn=3DJ\xC3\xB6rg \xEF\xBC\xAA=2Cdc=3Dexample,n=user,r=fixednonce");
 	}
@@ -365,7 +365,7 @@ TEST_CASE("scram: SASLprep rejections and input checks", "[sasl][scram]")
 
 TEST_CASE("scram: the prepared password is held only from start() until the proof", "[sasl][scram]")
 {
-	using access = ldap::detail::scram_test_access;
+	using access = ldap::detail::scram_access;
 	// U+00AA FEMININE ORDINAL INDICATOR: NFKC makes it 'a'.
 	auto m = access::with_nonce("user", "s3cret\xC2\xAA", "", "fixednonce");
 	CHECK(access::prepared_password(m).empty());
@@ -393,7 +393,7 @@ TEST_CASE("scram: a non-ASCII exchange", "[sasl][scram]")
 {
 	// Decomposed username and a password needing SASLprep; expected values
 	// from Python (stringprep, hashlib, hmac).
-	auto m = ldap::detail::scram_test_access::with_nonce(
+	auto m = ldap::detail::scram_access::with_nonce(
 	  "A\xCC\x8Angstro\xCC\x88m", "p\xC3\xA4ss\xC2\xA0w\xC3\xB6rd\xE2\x85\xA8\xC2\xAD", "", "fixednonce");
 	CHECK(response(m.start()) == "n,,n=\xC3\x85ngstr\xC3\xB6m,r=fixednonce");
 	CHECK(response(m.step("r=fixednoncesrv,s=QSXCR+Q6sek8bf92,i=4096"))
@@ -667,7 +667,7 @@ TEST_CASE("scram: step() and complete() with no exchange running", "[sasl][scram
 
 TEST_CASE("scram: a configured maximum iteration count", "[sasl][scram]")
 {
-	using access = ldap::detail::scram_test_access;
+	using access = ldap::detail::scram_access;
 	auto mech = [](std::uint32_t max) {
 		return access::with_nonce("user", "pencil", ldap::sasl_scram_options{ .max_iterations = max }, "fixednonce");
 	};
@@ -700,7 +700,7 @@ TEST_CASE("scram: a configured maximum iteration count", "[sasl][scram]")
 
 TEST_CASE("scram: the SaltedPassword is cached per salt and iteration count", "[sasl][scram]")
 {
-	using access = ldap::detail::scram_test_access;
+	using access = ldap::detail::scram_access;
 	auto m = access::with_nonce(
 	  "user", "pencil", ldap::sasl_scram_options{ .offload_above_iterations = 0 }, std::string(rfc_nonce));
 	m.prepare({ .can_offload = true });
@@ -738,7 +738,7 @@ TEST_CASE("scram: the SaltedPassword is cached per salt and iteration count", "[
 
 TEST_CASE("scram: when PBKDF2 is offloaded", "[sasl][scram]")
 {
-	using access = ldap::detail::scram_test_access;
+	using access = ldap::detail::scram_access;
 	constexpr std::string_view heavy = "r=fixednoncesrv,s=QSXCR+Q6sek8bf92,i=16385";
 	constexpr std::string_view light = "r=fixednoncesrv,s=QSXCR+Q6sek8bf92,i=16384";
 	SECTION("above offload_above_iterations (16384 by default), when sasl_bind allows it")
@@ -818,7 +818,7 @@ auto tls13_context() -> ldap::sasl_bind_context
 auto plus_mech(std::optional<ldap::channel_binding_type> type = std::nullopt, std::string authz = {})
   -> ldap::sasl_scram_sha256
 {
-	return ldap::detail::scram_test_access::with_nonce("user",
+	return ldap::detail::scram_access::with_nonce("user",
 	  "pencil",
 	  ldap::sasl_scram_options{
 		.authz_id = std::move(authz), .channel_binding = ldap::scram_channel_binding::plus, .binding_type = type },
@@ -913,7 +913,7 @@ auto ed25519_cert() -> std::vector<std::byte>
 
 auto openldap_mech(std::optional<ldap::channel_binding_type> type = std::nullopt) -> ldap::sasl_scram_sha256
 {
-	return ldap::detail::scram_test_access::with_nonce("user",
+	return ldap::detail::scram_access::with_nonce("user",
 	  "pencil",
 	  ldap::sasl_scram_options{ .channel_binding = ldap::scram_channel_binding::plus,
 		.binding_type = type,
@@ -958,7 +958,7 @@ TEST_CASE("scram: SCRAM-SHA-256-PLUS in OpenLDAP's form", "[sasl][scram]")
 		CHECK(r.error().code == ldap::client_errc::encode_error);
 		CHECK(r.error().code == ldap::cond::invalid_input);
 		CHECK(r.error().context == "OpenLDAP's channel binding form has no tls-exporter");
-		CHECK(ldap::detail::scram_test_access::prepared_password(m).empty());
+		CHECK(ldap::detail::scram_access::prepared_password(m).empty());
 	}
 	SECTION("no peer certificate: no binding data")
 	{
@@ -971,7 +971,7 @@ TEST_CASE("scram: SCRAM-SHA-256-PLUS in OpenLDAP's form", "[sasl][scram]")
 	}
 	SECTION("the form does not change none or not_offered")
 	{
-		auto m = ldap::detail::scram_test_access::with_nonce("user",
+		auto m = ldap::detail::scram_access::with_nonce("user",
 		  "pencil",
 		  ldap::sasl_scram_options{ .channel_binding = ldap::scram_channel_binding::not_offered,
 			.binding_form = ldap::scram_channel_binding_form::openldap },
@@ -990,7 +990,7 @@ TEST_CASE("scram: SCRAM-SHA-256-PLUS needs TLS and binding data", "[sasl][scram]
 		CHECK(r.error().code == ldap::client_errc::tls_required);
 		CHECK(r.error().code == ldap::cond::access_denied);
 		CHECK(r.error().context == context);
-		CHECK(ldap::detail::scram_test_access::prepared_password(m).empty());
+		CHECK(ldap::detail::scram_access::prepared_password(m).empty());
 	};
 	SECTION("never prepared")
 	{
@@ -1030,7 +1030,7 @@ TEST_CASE("scram: SCRAM-SHA-256-PLUS needs TLS and binding data", "[sasl][scram]
 TEST_CASE("scram: the client supports channel binding, the server did not offer -PLUS", "[sasl][scram][rfc]")
 {
 	auto not_offered = [] {
-		return ldap::detail::scram_test_access::with_nonce("user",
+		return ldap::detail::scram_access::with_nonce("user",
 		  "pencil",
 		  ldap::sasl_scram_options{ .channel_binding = ldap::scram_channel_binding::not_offered },
 		  std::string(rfc_nonce));
@@ -1068,7 +1068,7 @@ TEST_CASE("scram: the client supports channel binding, the server did not offer 
 	}
 	SECTION("none sends n,, over TLS too")
 	{
-		auto m = ldap::detail::scram_test_access::with_nonce("user",
+		auto m = ldap::detail::scram_access::with_nonce("user",
 		  "pencil",
 		  ldap::sasl_scram_options{ .channel_binding = ldap::scram_channel_binding::none },
 		  std::string(rfc_nonce));

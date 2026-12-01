@@ -2,6 +2,7 @@
 
 #include "jhetz/ldap/cancel.hpp"
 
+#include "../connection/connection_access.hpp"
 #include "../connection/referral_chase_impl.hpp"
 #include "../connection/search.hpp"
 #include "../format_util.hpp"
@@ -9,6 +10,7 @@
 #include "../scope_util.hpp"
 #include "../strand_util.hpp"
 #include "../test_access.hpp"
+#include "backoff.hpp"
 #include "lease_retry.hpp"
 
 #include <boost/capy/cond.hpp>
@@ -401,7 +403,7 @@ namespace detail {
 		[[nodiscard]] auto retire_reason(const pooled_connection &c, clock::time_point now) const noexcept
 		  -> std::optional<disconnect_reason>
 		{
-			if (!detail::accepts_requests(c.conn)) {// closed, or being unbound
+			if (!detail::connection_access::accepts_requests(c.conn)) {// closed, or being unbound
 				return disconnect_reason::closed;
 			}
 			if (c.conn.bind_count() != c.binds) {// bound again, or binding
@@ -622,7 +624,7 @@ namespace detail {
 		  -> std::optional<std::size_t>
 		{
 			const bool refused = code == cond::busy_or_unavailable;
-			if (!closed && !c->retired && detail::accepts_requests(c->conn)
+			if (!closed && !c->retired && detail::connection_access::accepts_requests(c->conn)
 				&& std::ranges::find(conns, c) != conns.end()) {
 				retire(c, refused ? disconnect_reason::busy_or_unavailable : disconnect_reason::closed);
 			}
@@ -842,7 +844,7 @@ namespace detail {
 		// Tells waiting acquires when `c` closes, whatever closes it.
 		void watch_close(const state_ptr &self, connection &c) noexcept
 		{
-			detail::set_close_hook(c, [state = std::weak_ptr<client_state>(self)] noexcept {
+			detail::connection_access::set_close_hook(c, [state = std::weak_ptr<client_state>(self)] noexcept {
 				if (auto s = state.lock()) {
 					const client::executor_type strand = s->strand;
 					detail::run_on_strand(strand, [s = std::move(s)] noexcept { s->pool.notify(); });
