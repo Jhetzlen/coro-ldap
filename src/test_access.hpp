@@ -1,4 +1,4 @@
-// Test hooks into ldap::client and ldap::connection.
+// Test hooks into ldap::client (ldap::connection's: connection/connection_access.hpp).
 #pragma once
 
 #include "jhetz/ldap/client.hpp"
@@ -25,8 +25,6 @@ struct test_access
 	static void set_jitter(const client &c, std::function<double()> unit);
 	// Replaces ldap::connect for the client's pooled connections.
 	static void set_connector(const client &c, pool_connector open);
-	// The message id the next request tries first.
-	static void set_next_message_id(connection &c, std::int32_t id) noexcept;
 };
 
 }// namespace jhetz::ldap::detail

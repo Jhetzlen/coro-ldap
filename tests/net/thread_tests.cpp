@@ -1,5 +1,6 @@
 // A connection, a client and a repository used from a thread pool at once
 // against an in-process server (also for TSan).
+#include "../../src/connection/connection_access.hpp"
 #include "jhetz/ldap/client.hpp"
 #include "jhetz/ldap/connection.hpp"
 #include "jhetz/ldap/extended_operations.hpp"
@@ -484,7 +485,7 @@ TEST_CASE("threads: copies of one connection used and released on several thread
 		ioc, server.url(), { .operation_timeout = std::chrono::seconds(30), .allow_cleartext_passwords = true }));
 	REQUIRE(c.has_value());
 	std::atomic<int> closes = 0;
-	ldap::detail::set_close_hook(*c, [&closes] noexcept { ++closes; });
+	ldap::detail::connection_access::set_close_hook(*c, [&closes] noexcept { ++closes; });
 	tally t;
 	{
 		thread_pool pool(ioc);
@@ -583,7 +584,7 @@ TEST_CASE("threads: a connection destroyed by a pool task after stop()", "[net][
 	std::atomic<bool> closed_inline = false;
 	// True on the stopping task's thread while it drops its handle.
 	static thread_local bool dropping = false;
-	ldap::detail::set_close_hook(*c, [&closed, &closed_inline] noexcept {
+	ldap::detail::connection_access::set_close_hook(*c, [&closed, &closed_inline] noexcept {
 		closed_inline = closed_inline || dropping;
 		closed = true;
 	});
@@ -653,7 +654,8 @@ TEST_CASE("threads: close() from another thread reads as closed at once", "[net]
 		constexpr int reads = 2000;
 		int stale = 0;
 		for (int i = 0; i < reads; ++i) {
-			if (c->is_open() || c->outstanding_count() != 0 || c->is_tls() || ldap::detail::accepts_requests(*c)
+			if (c->is_open() || c->outstanding_count() != 0 || c->is_tls()
+				|| ldap::detail::connection_access::accepts_requests(*c)
 				|| c->security_layer() != ldap::sasl_protection::none) {
 				++stale;
 			}

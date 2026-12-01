@@ -1,5 +1,6 @@
 // ldap::connection against a scripted in-process LDAP server
 // (mock_ldap.hpp), and once over loopback TCP.
+#include "../../src/connection/connection_access.hpp"
 #include "../../src/test_access.hpp"
 #include "../unit/counting_resource.hpp"
 #include "../unit/value_semantics.hpp"
@@ -951,7 +952,7 @@ TEST_CASE("connection: copies are handles on one session", "[net][connection]")
 		REQUIRE(r.has_value());
 		m.check_server();
 		bool closed = false;
-		ldap::detail::set_close_hook(*copy, [&closed] noexcept { closed = true; });
+		ldap::detail::connection_access::set_close_hook(*copy, [&closed] noexcept { closed = true; });
 		drive(m.ioc);
 		copy.reset();
 		drive(m.ioc);
@@ -1012,7 +1013,7 @@ TEST_CASE("connection: copies are handles on one session", "[net][connection]")
 		socket_pair sockets(m.ioc);
 		ldap::connection a(m.ioc, net::transport::wrap(socket_ref{ &sockets.client }, "other"));
 		bool closed = false;
-		ldap::detail::set_close_hook(a, [&closed] noexcept { closed = true; });
+		ldap::detail::connection_access::set_close_hook(a, [&closed] noexcept { closed = true; });
 		ldap::connection b = a;
 		auto &self = a;
 		a = self;
@@ -2945,7 +2946,7 @@ TEST_CASE("RFC 4511 4.1.1: ids still in use are skipped after wrapping", "[net][
 		auto s = m.run(m.conn.search_stream({ .base = ldap::dn{} }));
 		REQUIRE(s.has_value());
 		drive_until(m.ioc, [&m] { return !m.log.received.empty(); });
-		ldap::detail::test_access::set_next_message_id(m.conn, ldap::max_int);
+		ldap::detail::connection_access::set_next_message_id(m.conn, ldap::max_int);
 		CHECK(m.run(m.conn.del({ .entry = x })).has_value());// max_int
 		CHECK(m.run(m.conn.del({ .entry = x })).has_value());// 2: 1 is the search's
 		auto rest = m.run(drain_stream(*s));
@@ -2968,7 +2969,7 @@ TEST_CASE("RFC 4511 4.1.1: ids still in use are skipped after wrapping", "[net][
 		drive_until(m.ioc, [&m] { return !m.log.received.empty(); });
 		stop.request_stop();
 		drive_until(m.ioc, [&] { return search.done() && m.log.received.size() == 2; });
-		ldap::detail::test_access::set_next_message_id(m.conn, ldap::max_int);
+		ldap::detail::connection_access::set_next_message_id(m.conn, ldap::max_int);
 		CHECK(m.run(m.conn.del({ .entry = x })).has_value());// max_int
 		CHECK(m.run(m.conn.del({ .entry = x })).has_value());// 2: 1 was abandoned
 		m.check_server();

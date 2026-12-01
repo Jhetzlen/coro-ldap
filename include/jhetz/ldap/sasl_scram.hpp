@@ -5,7 +5,6 @@
 #include "jhetz/ldap/channel_binding.hpp"
 #include "jhetz/ldap/sasl.hpp"
 
-#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -15,7 +14,7 @@
 namespace jhetz::ldap {
 
 namespace detail {
-	struct scram_test_access;// defined by the tests only
+	struct scram_access;// src/sasl_scram_impl.hpp
 }
 
 // gs2-cbind-flag (RFC 5802 section 7).
@@ -79,10 +78,7 @@ class sasl_scram_sha256 final : public sasl_mechanism
 	sasl_scram_sha256(const sasl_scram_sha256 &) = delete;
 	auto operator=(const sasl_scram_sha256 &) -> sasl_scram_sha256 & = delete;
 
-	[[nodiscard]] auto name() const noexcept -> std::string_view override
-	{
-		return options_.channel_binding == scram_channel_binding::plus ? "SCRAM-SHA-256-PLUS" : "SCRAM-SHA-256";
-	}
+	[[nodiscard]] auto name() const noexcept -> std::string_view override;
 	// Keeps whether a step can be offloaded, TLS, and the binding data.
 	void prepare(const sasl_bind_context &context) override;
 	// client-first-message: GS2 header, n=<username>, r=<client nonce>.
@@ -96,25 +92,17 @@ class sasl_scram_sha256 final : public sasl_mechanism
 	// Verifies "v=" unless step() already did.
 	[[nodiscard]] auto complete(std::optional<std::string_view> server_creds) -> result<void> override;
 	// With plus, after a successful start(): the type bound to.
-	[[nodiscard]] auto channel_binding_used() const noexcept -> std::optional<channel_binding_type> override
-	{
-		if (options_.channel_binding != scram_channel_binding::plus || state_ == state::idle) {
-			return std::nullopt;
-		}
-		return binding_type_;
-	}
+	[[nodiscard]] auto channel_binding_used() const noexcept -> std::optional<channel_binding_type> override;
 
   private:
-	friend struct detail::scram_test_access;
-	// Tests only: a fixed client nonce. Wipes `password`.
-	sasl_scram_sha256(std::string username,
-	  std::string &password,
-	  sasl_scram_options options,
-	  std::optional<std::string> fixed_nonce);
+	friend struct detail::scram_access;
+	// detail::scram_access: a fixed client nonce.
+	sasl_scram_sha256(std::string username, std::string password, sasl_scram_options options, std::string fixed_nonce);
 
 	enum class state : std::uint8_t { idle, sent_first, sent_final, verified };
 	struct server_first;// the parsed server-first-message
 	struct derivation;// PBKDF2 and the keys, shared with an offloaded step
+	struct impl;// the credentials, the exchange's state and the cache
 
 	auto parse_server_first(std::string_view message) -> result<server_first>;
 	auto client_final(std::string_view message) -> result<std::optional<std::string>>;
@@ -123,30 +111,7 @@ class sasl_scram_sha256 final : public sasl_mechanism
 	void wipe() noexcept;
 	void wipe_cache() noexcept;
 
-	std::string username_;
-	std::string password_;
-	std::string prepared_password_;// from start() until PBKDF2
-	sasl_scram_options options_;
-	std::optional<std::string> fixed_nonce_;
-	bool can_offload_ = false;// from prepare()
-	bool tls_ = false;// from prepare()
-	// From prepare(); nullopt: none available.
-	std::optional<channel_binding_type> binding_type_;
-	std::string binding_data_;
-	state state_ = state::idle;
-	std::string gs2_header_;
-	// cbind-input (RFC 5802 section 7).
-	std::string cbind_input_;
-	std::string client_nonce_;
-	std::string client_first_bare_;
-	std::array<unsigned char, 32> server_signature_{};
-	bool have_signature_ = false;
-	// The offloaded step, until its result is collected.
-	std::shared_ptr<derivation> pending_;
-	// The SaltedPassword for (cache_salt_, cache_iterations_).
-	std::array<unsigned char, 32> cache_salted_{};
-	std::string cache_salt_;
-	std::uint32_t cache_iterations_ = 0;// 0: nothing cached
+	std::unique_ptr<impl> impl_;
 };
 
 }// namespace jhetz::ldap

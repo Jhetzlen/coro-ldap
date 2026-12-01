@@ -44,12 +44,7 @@ namespace jhetz::ldap {
 class connection;
 
 namespace detail {
-	struct test_access;
-	// For ldap::client: `hook` runs once on the executor when the connection
-	// closes; replaces an earlier hook.
-	void set_close_hook(connection &c, std::move_only_function<void() noexcept> hook) noexcept;
-	// For ldap::client: open, and no unbind() under way.
-	[[nodiscard]] auto accepts_requests(const connection &c) noexcept -> bool;
+	struct connection_access;// src/connection/connection_access.hpp
 
 	// A counted reference to the connection's state; defined where Core is
 	// complete (src/connection/core.hpp).
@@ -145,9 +140,7 @@ class connection
 
   private:
 	friend class ldap::search_stream;
-	friend struct detail::test_access;
-	friend void detail::set_close_hook(connection &, std::move_only_function<void() noexcept>) noexcept;
-	friend auto detail::accepts_requests(const connection &) noexcept -> bool;
+	friend struct detail::connection_access;
 
 	// A new handle on `self` once `body` succeeds, else its error.
 	static auto returning_handle(detail::counted_ref<core> self, boost::capy::task<result<void>> body)

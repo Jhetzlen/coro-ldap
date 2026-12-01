@@ -17,6 +17,51 @@
 
 namespace jhetz::ldap::detail {
 
+// The RFC 4752 security layer negotiation, outside the public header.
+
+// The security layer messages of RFC 4752 section 3.1, unwrapped.
+inline constexpr std::uint8_t gssapi_no_layer = 1;
+inline constexpr std::uint8_t gssapi_integrity = 2;
+inline constexpr std::uint8_t gssapi_confidentiality = 4;
+
+// The server's offer: a layer mask and its largest receivable message.
+struct gssapi_layer_offer
+{
+	std::uint8_t layers = 0;
+	std::uint32_t max_size = 0;
+	friend auto operator==(const gssapi_layer_offer &, const gssapi_layer_offer &) -> bool = default;
+};
+
+// Exactly four octets: the layer mask and the size in network byte order.
+[[nodiscard]] auto parse_gssapi_layer_offer(std::string_view message) -> result<gssapi_layer_offer>;
+
+// The layer to select from `offer` for `requested`; with `require_tls`
+// and without `tls`, never none.
+[[nodiscard]] auto
+  gssapi_select_layer(const gssapi_layer_offer &offer, gssapi_security_layer requested, bool tls, bool require_tls)
+	-> result<std::uint8_t>;
+
+// The established security context's protection.
+struct gssapi_context_flags
+{
+	bool integrity = false;
+	bool confidentiality = false;
+	bool sequence = false;
+};
+
+// Whether a context with `flags` can carry the selected layer (its
+// protection and sequence detection); gssapi_failure otherwise.
+[[nodiscard]] auto gssapi_check_context_flags(const gssapi_context_flags &flags, bool confidentiality) -> result<void>;
+
+// The client's reply (to be wrapped): `layer`, `max_size`, `authz_id`.
+[[nodiscard]] auto gssapi_layer_reply(std::uint8_t layer, std::uint32_t max_size, std::string_view authz_id)
+  -> result<std::string>;
+
+// "tls-server-end-point:" and the hash, or empty for none or no TLS.
+[[nodiscard]] auto gssapi_channel_binding_data(const sasl_bind_context &context,
+  gssapi_channel_binding binding,
+  gssapi_channel_binding_form form) -> result<std::string>;
+
 struct gssapi_request
 {
 	// "service@host".

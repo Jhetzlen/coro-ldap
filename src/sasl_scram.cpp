@@ -3,6 +3,7 @@
 
 #include "format_util.hpp"
 #include "icu_util.hpp"
+#include "sasl_scram_impl.hpp"
 #include "sasl_util.hpp"
 #include "scope_util.hpp"
 #include "wipe_util.hpp"
@@ -393,120 +394,175 @@ struct sasl_scram_sha256::derivation
 	}
 };
 
+// Members behind a pointer: the header shows no credentials, keys or
+// test hooks (detail::scram_access).
+struct sasl_scram_sha256::impl
+{
+	std::string username_;
+	std::string password_;
+	std::string prepared_password_;// from start() until PBKDF2
+	sasl_scram_options options_;
+	std::optional<std::string> fixed_nonce_;// tests: detail::scram_access
+	bool can_offload_ = false;// from prepare()
+	bool tls_ = false;// from prepare()
+	// From prepare(); nullopt: none available.
+	std::optional<channel_binding_type> binding_type_;
+	std::string binding_data_;
+	state state_ = state::idle;
+	std::string gs2_header_;
+	// cbind-input (RFC 5802 section 7).
+	std::string cbind_input_;
+	std::string client_nonce_;
+	std::string client_first_bare_;
+	std::array<unsigned char, 32> server_signature_{};
+	bool have_signature_ = false;
+	// The offloaded step, until its result is collected.
+	std::shared_ptr<derivation> pending_;
+	// The SaltedPassword for (cache_salt_, cache_iterations_).
+	std::array<unsigned char, 32> cache_salted_{};
+	std::string cache_salt_;
+	std::uint32_t cache_iterations_ = 0;// 0: nothing cached
+};
+
 sasl_scram_sha256::sasl_scram_sha256(std::string username, std::string password, std::string authz_id)
-  : sasl_scram_sha256(std::move(username),
-	  password,
-	  sasl_scram_options{ .authz_id = std::move(authz_id) },
-	  std::nullopt)
+  : sasl_scram_sha256(std::move(username), std::move(password), sasl_scram_options{ .authz_id = std::move(authz_id) })
 {}
 
 sasl_scram_sha256::sasl_scram_sha256(std::string username, std::string password, sasl_scram_options options)
-  : sasl_scram_sha256(std::move(username), password, std::move(options), std::nullopt)
-{}
+  : impl_(std::make_unique<impl>())
+{
+	impl_->username_ = std::move(username);
+	impl_->password_ = password;
+	impl_->options_ = std::move(options);
+	wipe_string(password);// copied to impl_->password_
+}
 
 sasl_scram_sha256::sasl_scram_sha256(std::string username,
-  std::string &password,
+  std::string password,
   sasl_scram_options options,
-  std::optional<std::string> fixed_nonce)
-  : username_(std::move(username)), password_(password), options_(std::move(options)),
-	fixed_nonce_(std::move(fixed_nonce))
+  std::string fixed_nonce)
+  : sasl_scram_sha256(std::move(username), std::move(password), std::move(options))
 {
-	wipe_string(password);// copied to password_
+	impl_->fixed_nonce_ = std::move(fixed_nonce);
+}
+
+auto detail::scram_access::cached_iterations(const sasl_scram_sha256 &m) -> std::uint32_t
+{
+	return m.impl_->cache_iterations_;
+}
+
+auto detail::scram_access::prepared_password(const sasl_scram_sha256 &m) -> const std::string &
+{
+	return m.impl_->prepared_password_;
+}
+
+auto sasl_scram_sha256::name() const noexcept -> std::string_view
+{
+	return impl_->options_.channel_binding == scram_channel_binding::plus ? "SCRAM-SHA-256-PLUS" : "SCRAM-SHA-256";
+}
+
+auto sasl_scram_sha256::channel_binding_used() const noexcept -> std::optional<channel_binding_type>
+{
+	if (impl_->options_.channel_binding != scram_channel_binding::plus || impl_->state_ == state::idle) {
+		return std::nullopt;
+	}
+	return impl_->binding_type_;
 }
 
 sasl_scram_sha256::~sasl_scram_sha256()
 {
 	wipe();
 	wipe_cache();
-	wipe_string(password_);
-	wipe_string(prepared_password_);
+	wipe_string(impl_->password_);
+	wipe_string(impl_->prepared_password_);
 }
 
 void sasl_scram_sha256::wipe() noexcept
 {
-	OPENSSL_cleanse(server_signature_.data(), server_signature_.size());
-	have_signature_ = false;
-	pending_.reset();
+	OPENSSL_cleanse(impl_->server_signature_.data(), impl_->server_signature_.size());
+	impl_->have_signature_ = false;
+	impl_->pending_.reset();
 }
 
 void sasl_scram_sha256::wipe_cache() noexcept
 {
-	OPENSSL_cleanse(cache_salted_.data(), cache_salted_.size());
-	cache_salt_.clear();
-	cache_iterations_ = 0;
+	OPENSSL_cleanse(impl_->cache_salted_.data(), impl_->cache_salted_.size());
+	impl_->cache_salt_.clear();
+	impl_->cache_iterations_ = 0;
 }
 
 void sasl_scram_sha256::prepare(const sasl_bind_context &context)
 {
-	can_offload_ = context.can_offload;
-	tls_ = context.tls;
-	binding_type_.reset();
-	binding_data_.clear();
-	if (!tls_) {
+	impl_->can_offload_ = context.can_offload;
+	impl_->tls_ = context.tls;
+	impl_->binding_type_.reset();
+	impl_->binding_data_.clear();
+	if (!impl_->tls_) {
 		return;
 	}
-	const bool plus = options_.channel_binding == scram_channel_binding::plus;
-	if (plus && options_.binding_form == scram_channel_binding_form::openldap) {
+	const bool plus = impl_->options_.channel_binding == scram_channel_binding::plus;
+	if (plus && impl_->options_.binding_form == scram_channel_binding_form::openldap) {
 		// tls-server-end-point with OpenLDAP's hash; an explicit
 		// tls-exporter is refused by start().
-		binding_type_ = options_.binding_type.value_or(channel_binding_type::tls_server_end_point);
-		if (binding_type_ == channel_binding_type::tls_server_end_point) {
+		impl_->binding_type_ = impl_->options_.binding_type.value_or(channel_binding_type::tls_server_end_point);
+		if (impl_->binding_type_ == channel_binding_type::tls_server_end_point) {
 			const auto hash = net::detail::openldap_tls_server_end_point(context.peer_certificate);
-			binding_data_.assign(reinterpret_cast<const char *>(hash.data()), hash.size());
+			impl_->binding_data_.assign(reinterpret_cast<const char *>(hash.data()), hash.size());
 		}
 		return;
 	}
 	// not_offered: whether any type is available; plus: the chosen type, or the
 	// default.
-	binding_type_ = context.bindings.default_type;
-	if (plus && options_.binding_type) {
-		binding_type_ = options_.binding_type;
+	impl_->binding_type_ = context.bindings.default_type;
+	if (plus && impl_->options_.binding_type) {
+		impl_->binding_type_ = impl_->options_.binding_type;
 	}
-	if (binding_type_) {
-		const auto data = context.bindings.get(*binding_type_);
-		binding_data_.assign(reinterpret_cast<const char *>(data.data()), data.size());
+	if (impl_->binding_type_) {
+		const auto data = context.bindings.get(*impl_->binding_type_);
+		impl_->binding_data_.assign(reinterpret_cast<const char *>(data.data()), data.size());
 	}
 }
 
 // The outcome of a finished offloaded step; one still running is dropped.
 void sasl_scram_sha256::collect() noexcept
 {
-	if (pending_ == nullptr) {
+	if (impl_->pending_ == nullptr) {
 		return;
 	}
-	const std::shared_ptr<derivation> d = std::move(pending_);
-	pending_.reset();
+	const std::shared_ptr<derivation> d = std::move(impl_->pending_);
+	impl_->pending_.reset();
 	if (!d->done.load(std::memory_order_acquire) || !d->ok) {
 		return;
 	}
-	server_signature_ = d->server_signature;
-	have_signature_ = true;
+	impl_->server_signature_ = d->server_signature;
+	impl_->have_signature_ = true;
 	wipe_cache();
-	cache_salted_ = d->salted;
-	cache_salt_ = d->salt;
-	cache_iterations_ = d->iterations;
+	impl_->cache_salted_ = d->salted;
+	impl_->cache_salt_ = d->salt;
+	impl_->cache_iterations_ = d->iterations;
 }
 
 auto sasl_scram_sha256::start() -> result<std::optional<std::string>>
 {
 	collect();// the cache, from an offloaded step of the last bind
-	state_ = state::idle;
+	impl_->state_ = state::idle;
 	wipe();
-	wipe_string(prepared_password_);
-	if (options_.max_iterations < min_iterations || options_.max_iterations > static_cast<std::uint32_t>(INT32_MAX)) {
+	wipe_string(impl_->prepared_password_);
+	if (impl_->options_.max_iterations < min_iterations
+		|| impl_->options_.max_iterations > static_cast<std::uint32_t>(INT32_MAX)) {
 		return input_error(
-		  detail::format("max_iterations {} is outside {} .. 2^31-1", options_.max_iterations, min_iterations));
+		  detail::format("max_iterations {} is outside {} .. 2^31-1", impl_->options_.max_iterations, min_iterations));
 	}
-	const bool openldap_form = options_.binding_form == scram_channel_binding_form::openldap;
-	if (options_.channel_binding == scram_channel_binding::plus && openldap_form
-		&& options_.binding_type == channel_binding_type::tls_exporter) {
+	const bool openldap_form = impl_->options_.binding_form == scram_channel_binding_form::openldap;
+	if (impl_->options_.channel_binding == scram_channel_binding::plus && openldap_form
+		&& impl_->options_.binding_type == channel_binding_type::tls_exporter) {
 		return input_error("OpenLDAP's channel binding form has no tls-exporter");
 	}
-	const std::string &authz_id = options_.authz_id;
+	const std::string &authz_id = impl_->options_.authz_id;
 	// RFC 5802 section 5.1: the username is prepared as a query (unassigned
 	// code points allowed).
 	std::string user;
-	if (auto r = saslprep(username_, "username", prep_kind::query, user); !r) {
+	if (auto r = saslprep(impl_->username_, "username", prep_kind::query, user); !r) {
 		return std::unexpected(std::move(r.error()));
 	}
 	// The authorization identity: well-formed UTF-8 without control characters,
@@ -526,23 +582,23 @@ auto sasl_scram_sha256::start() -> result<std::optional<std::string>>
 	// of the binding data in cbind-input (OpenLDAP's form only).
 	std::string flag = "n";
 	std::string data_prefix;
-	switch (options_.channel_binding) {
+	switch (impl_->options_.channel_binding) {
 	case scram_channel_binding::none:
 		break;
 	case scram_channel_binding::not_offered:
-		if (!binding_data_.empty()) {
+		if (!impl_->binding_data_.empty()) {
 			flag = "y";
 		}
 		break;
 	case scram_channel_binding::plus: {
-		if (!tls_) {
+		if (!impl_->tls_) {
 			return fail(client_errc::tls_required, "channel binding needs a TLS-protected connection");
 		}
-		if (!binding_type_) {
+		if (!impl_->binding_type_) {
 			return fail(client_errc::tls_required, "the TLS connection has no channel binding data");
 		}
-		const std::string type(to_string(*binding_type_));
-		if (binding_data_.empty()) {
+		const std::string type(to_string(*impl_->binding_type_));
+		if (impl_->binding_data_.empty()) {
 			return fail(client_errc::tls_required, "the TLS connection has no " + type + " channel binding data");
 		}
 		if (openldap_form) {
@@ -555,38 +611,38 @@ auto sasl_scram_sha256::start() -> result<std::optional<std::string>>
 	}
 	}
 
-	if (fixed_nonce_) {
-		if (fixed_nonce_->empty() || !printable(*fixed_nonce_)) {
+	if (impl_->fixed_nonce_) {
+		if (impl_->fixed_nonce_->empty() || !printable(*impl_->fixed_nonce_)) {
 			return input_error("invalid fixed nonce");
 		}
-		client_nonce_ = *fixed_nonce_;
+		impl_->client_nonce_ = *impl_->fixed_nonce_;
 	} else {
 		wiped<nonce_bytes> raw;
 		if (RAND_bytes(raw.data(), static_cast<int>(raw.size())) != 1) {
 			return library_error("OpenSSL RAND_bytes failed");
 		}
-		client_nonce_ = base64_encode(raw.span());
+		impl_->client_nonce_ = base64_encode(raw.span());
 	}
 
 	// The password last; prepared as a stored string (RFC 5802 section 2.2).
-	if (auto r = saslprep(password_, "password", prep_kind::stored, prepared_password_); !r) {
+	if (auto r = saslprep(impl_->password_, "password", prep_kind::stored, impl_->prepared_password_); !r) {
 		return std::unexpected(std::move(r.error()));
 	}
 
-	gs2_header_ = flag + (authz_id.empty() ? std::string(",,") : ",a=" + escape_saslname(authz_id) + ",");
-	cbind_input_ = gs2_header_;
-	if (options_.channel_binding == scram_channel_binding::plus) {
-		cbind_input_ += data_prefix;
-		cbind_input_ += binding_data_;
+	impl_->gs2_header_ = flag + (authz_id.empty() ? std::string(",,") : ",a=" + escape_saslname(authz_id) + ",");
+	impl_->cbind_input_ = impl_->gs2_header_;
+	if (impl_->options_.channel_binding == scram_channel_binding::plus) {
+		impl_->cbind_input_ += data_prefix;
+		impl_->cbind_input_ += impl_->binding_data_;
 	}
-	client_first_bare_ = "n=" + escape_saslname(user) + ",r=" + client_nonce_;
-	state_ = state::sent_first;
-	return std::optional<std::string>(gs2_header_ + client_first_bare_);
+	impl_->client_first_bare_ = "n=" + escape_saslname(user) + ",r=" + impl_->client_nonce_;
+	impl_->state_ = state::sent_first;
+	return std::optional<std::string>(impl_->gs2_header_ + impl_->client_first_bare_);
 }
 
 auto sasl_scram_sha256::step(std::optional<std::string_view> challenge) -> result<std::optional<std::string>>
 {
-	switch (state_) {
+	switch (impl_->state_) {
 	case state::sent_first:
 		if (!challenge) {
 			return malformed("server-first-message: no challenge");
@@ -607,7 +663,7 @@ auto sasl_scram_sha256::step(std::optional<std::string_view> challenge) -> resul
 	case state::verified:
 		break;
 	}
-	state_ = state::idle;
+	impl_->state_ = state::idle;
 	return refused("a challenge after the exchange ended");
 }
 
@@ -631,10 +687,10 @@ auto sasl_scram_sha256::parse_server_first(std::string_view message) -> result<s
 	if (out.nonce.empty() || !printable(out.nonce)) {
 		return malformed("server-first-message: nonce");
 	}
-	if (!out.nonce.starts_with(client_nonce_)) {
+	if (!out.nonce.starts_with(impl_->client_nonce_)) {
 		return refused("the server nonce does not start with the client nonce");
 	}
-	if (out.nonce.size() <= client_nonce_.size()) {
+	if (out.nonce.size() <= impl_->client_nonce_.size()) {
 		return refused("the server nonce does not extend the client nonce (no server part)");
 	}
 
@@ -660,9 +716,9 @@ auto sasl_scram_sha256::parse_server_first(std::string_view message) -> result<s
 		return refused(detail::format(
 		  "iteration count {} is below the minimum of {} (RFC 7677 section 4)", *iterations, min_iterations));
 	}
-	if (*iterations > options_.max_iterations) {
+	if (*iterations > impl_->options_.max_iterations) {
 		return refused(
-		  detail::format("iteration count {} is above the maximum of {}", *iterations, options_.max_iterations));
+		  detail::format("iteration count {} is above the maximum of {}", *iterations, impl_->options_.max_iterations));
 	}
 	out.iterations = *iterations;
 	while (!in.done()) {
@@ -691,58 +747,58 @@ namespace {
 
 auto sasl_scram_sha256::client_final(std::string_view message) -> result<std::optional<std::string>>
 {
-	state_ = state::idle;// any failure below ends the exchange
+	impl_->state_ = state::idle;// any failure below ends the exchange
 	// The prepared password is needed only for PBKDF2, below.
-	const detail::scope_exit wipe_password{ [this] { wipe_string(prepared_password_); } };
+	const detail::scope_exit wipe_password{ [this] { wipe_string(impl_->prepared_password_); } };
 	auto parsed = parse_server_first(message);
 	if (!parsed) {
 		return std::unexpected(std::move(parsed.error()));
 	}
 
-	std::string without_proof = "c=" + base64_encode(cbind_input_) + ",r=";
+	std::string without_proof = "c=" + base64_encode(impl_->cbind_input_) + ",r=";
 	without_proof += parsed->nonce;
-	const std::string auth_message = auth_message_of(client_first_bare_, message, without_proof);
+	const std::string auth_message = auth_message_of(impl_->client_first_bare_, message, without_proof);
 
-	if (cache_iterations_ != parsed->iterations || cache_salt_ != parsed->salt) {
+	if (impl_->cache_iterations_ != parsed->iterations || impl_->cache_salt_ != parsed->salt) {
 		wipe_cache();
-		if (!salted_password(prepared_password_, parsed->salt, parsed->iterations, cache_salted_)) {
+		if (!salted_password(impl_->prepared_password_, parsed->salt, parsed->iterations, impl_->cache_salted_)) {
 			wipe_cache();
 			return library_error("OpenSSL PBKDF2 failed");
 		}
-		cache_salt_ = std::move(parsed->salt);
-		cache_iterations_ = parsed->iterations;
+		impl_->cache_salt_ = std::move(parsed->salt);
+		impl_->cache_iterations_ = parsed->iterations;
 	}
 	std::string proof;
-	if (!keys(cache_salted_, auth_message, proof, server_signature_)) {
+	if (!keys(impl_->cache_salted_, auth_message, proof, impl_->server_signature_)) {
 		wipe();
 		return library_error("OpenSSL HMAC or SHA-256 failed");
 	}
-	have_signature_ = true;
-	state_ = state::sent_final;
+	impl_->have_signature_ = true;
+	impl_->state_ = state::sent_final;
 	return std::optional<std::string>(without_proof + ",p=" + proof);
 }
 
 auto sasl_scram_sha256::offload_step(std::optional<std::string_view> challenge) -> sasl_work
 {
-	if (!can_offload_ || state_ != state::sent_first || !challenge) {
+	if (!impl_->can_offload_ || impl_->state_ != state::sent_first || !challenge) {
 		return {};
 	}
 	auto parsed = parse_server_first(*challenge);
 	// A malformed message, a cached SaltedPassword or a cheap PBKDF2: step().
-	if (!parsed || parsed->iterations <= options_.offload_above_iterations
-		|| (cache_iterations_ == parsed->iterations && cache_salt_ == parsed->salt)) {
+	if (!parsed || parsed->iterations <= impl_->options_.offload_above_iterations
+		|| (impl_->cache_iterations_ == parsed->iterations && impl_->cache_salt_ == parsed->salt)) {
 		return {};
 	}
 
-	std::string without_proof = "c=" + base64_encode(cbind_input_) + ",r=";
+	std::string without_proof = "c=" + base64_encode(impl_->cbind_input_) + ",r=";
 	without_proof += parsed->nonce;
 	auto d = std::make_shared<derivation>();
-	d->auth_message = auth_message_of(client_first_bare_, *challenge, without_proof);
+	d->auth_message = auth_message_of(impl_->client_first_bare_, *challenge, without_proof);
 	d->salt = std::move(parsed->salt);
 	d->iterations = parsed->iterations;
-	move_wiped(prepared_password_, d->password);
-	pending_ = d;
-	state_ = state::sent_final;
+	move_wiped(impl_->prepared_password_, d->password);
+	impl_->pending_ = d;
+	impl_->state_ = state::sent_final;
 	// The step owns copies of everything it uses (the mechanism may be
 	// destroyed or start another bind while it runs).
 	return [d = std::move(d), without_proof = std::move(without_proof)] -> result<std::optional<std::string>> {
@@ -765,7 +821,7 @@ auto sasl_scram_sha256::offload_step(std::optional<std::string_view> challenge) 
 auto sasl_scram_sha256::verify(std::string_view server_final) -> result<void>
 {
 	collect();
-	state_ = state::idle;
+	impl_->state_ = state::idle;
 	// server-final-message = (server-error / verifier) ["," extensions]
 	attribute_reader in{ .rest = server_final };
 	auto a = in.next();
@@ -787,26 +843,26 @@ auto sasl_scram_sha256::verify(std::string_view server_final) -> result<void>
 			return malformed("server-final-message: extension");
 		}
 	}
-	const bool match = have_signature_ && signature->size() == key_size
-					   && CRYPTO_memcmp(signature->data(), server_signature_.data(), key_size) == 0;
+	const bool match = impl_->have_signature_ && signature->size() == key_size
+					   && CRYPTO_memcmp(signature->data(), impl_->server_signature_.data(), key_size) == 0;
 	wipe();
 	if (!match) {
 		return refused("wrong server signature: the server could not be authenticated");
 	}
-	state_ = state::verified;
+	impl_->state_ = state::verified;
 	return {};
 }
 
 auto sasl_scram_sha256::complete(std::optional<std::string_view> server_creds) -> result<void>
 {
-	switch (state_) {
+	switch (impl_->state_) {
 	case state::sent_final:
 		if (!server_creds || server_creds->empty()) {
 			return refused("the server reported success without a server signature (v=)");
 		}
 		return verify(*server_creds);
 	case state::verified:
-		state_ = state::idle;
+		impl_->state_ = state::idle;
 		if (server_creds && !server_creds->empty()) {
 			return refused("unexpected data after the server signature");
 		}
@@ -815,7 +871,7 @@ auto sasl_scram_sha256::complete(std::optional<std::string_view> server_creds) -
 	case state::sent_first:
 		break;
 	}
-	state_ = state::idle;
+	impl_->state_ = state::idle;
 	wipe();
 	return refused("the server reported success before the exchange was complete (no server signature)");
 }
