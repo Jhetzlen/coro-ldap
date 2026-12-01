@@ -125,6 +125,10 @@ auto run_offloaded(corosio::io_context::executor_type ex,
 		  "unsafe_io");
 	}
 	auto shared = std::make_shared<offloaded>(std::move(work));
+	// Work until this coroutine has resumed: the thread's guard alone let
+	// run() return in the window between its wake() and the resumption (a
+	// bind left suspended, about 1 in 300 runs with MSVC).
+	const capy::work_guard waiting(ex);
 	try {
 		auto &threads = ex.context().use_service<offload_threads>();
 		threads.start([shared, guard = capy::work_guard(ex)] mutable noexcept {

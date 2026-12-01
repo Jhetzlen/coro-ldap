@@ -2,10 +2,38 @@
 
 The version comes from `project(jhetz_ldap VERSION ...)` in `CMakeLists.txt`.
 While it is 0.x, a minor version may break the API, and the installed
-package matches only the same minor version (`find_package(jhetz_ldap 0.3)`,
+package matches only the same minor version (`find_package(jhetz_ldap 0.4)`,
 `SameMinorVersion`).
 
 ## Unreleased
+
+## 0.4.0 (2026-12-01)
+
+### Breaking
+
+- `connect()`, the `connection(ioc, transport, options)` constructor, `ldap::client`, `sync::connect`, `sync::client`, `net::connect` and `transport::wrap` no longer take a `std::pmr::memory_resource *`: a connection's internals use the default resource current when it is made (install a pool as the default resource to pool them). The resource given to `search()`, `search_stream()`, the paged searches and `chase_search()` still holds the entries.
+- `ldap::error`'s members are `std::string` / `std::vector<std::string>`, and `error::message()` returns `std::string` and takes no resource.
+- `url::parse_servers` and `parse_values_return_filter` take no `memory_resource *`; `url::parse_list` takes any range of strings or a braced list.
+- The single-argument constructors of the allocator-aware message types (`ldap_result`, `control`, `partial_attribute`, `bind_response`, `search_result_entry`, `extended_response`, `intermediate_response`, `paged_results`, `sort_result`, `update_controls`, `end_transaction_response`, `sync_info`, `sync_done`) have an `(x, allocator)` overload, so `std::pmr::vector<T>::emplace_back(x)` builds on the vector's resource; `{}` as their second argument is now ambiguous for some of them (write `std::nullopt` or `std::string_view{}`).
+- Internal names left the public headers: `detail::set_close_hook`, `detail::accepts_requests`, `detail::backoff_delay`, the GSSAPI layer helpers (`detail::parse_gssapi_layer_offer`, ...), and the SCRAM and NTLM test hooks; `sasl_scram_sha256` and `sasl_ntlm` keep their state behind a private pointer.
+
+### Fixed
+
+- Destroying a `transaction` while one of its updates, `commit()` or `abort()` was suspended, or after the task was made but before it ran, used the freed transaction state. The tasks now keep the state alive; one not started yet fails with `std::errc::invalid_argument` ("the transaction was destroyed").
+- The same for a `paged_search` destroyed while `next()` waited: `next()` now fails with `canceled` and the server's paging state is still released.
+- The `userPassword` / `unicodePwd` values of an AddRequest are wiped before their memory is freed, as a ModifyRequest's already were.
+- `control(type, &resource)` and `sync_done(cookie, &resource)` took the resource pointer as their `bool` (a critical control, or `refresh_deletes`); they now allocate from it.
+- Move-assigning a message type into itself keeps its value with libstdc++.
+- A SASL bind whose step runs on a thread of its own (GSSAPI, a slow SCRAM) could let `io_context::run()` return between the thread's end and the bind's resumption, leaving the bind suspended (about 1 run in 300 in the tests); the waiting bind now keeps the io_context busy until it resumes.
+
+### Changed
+
+- Fewer allocations per operation and per entry: a compare goes from 26 to 23 heap allocations, an add of 10 attributes from 71 to 47, a search entry of 16 attributes from 133 to 114 (`entry::from` merges attributes without an index, a request with one response queues it in place, add and modify move their attributes instead of copying them). With MSVC 19.44 Release: compare 10% and add 14% faster, paged searches 8%.
+- The matching rules' ICU conversions run once instead of twice, and a syncIdSet's UUIDs are reserved once.
+
+### Added
+
+- README badges in a table, with code coverage for Linux (llvm-cov) and Windows (OpenCppCoverage).
 
 ## 0.3.2 (2026-11-28)
 
