@@ -414,7 +414,7 @@ u:EXAMPLE\jdoe`; `klist` then lists a service ticket for
   offset, not "CET").
 - Static ICU (`U_STATIC_IMPLEMENTATION`, above) and a static OpenSSL's
   extra system libraries.
-- CryptoAPI chain verification (coro-ldap-1q5), beyond the `[tls]` tests
+- CryptoAPI chain verification, beyond the `[tls]` tests
   (which pass): that `ldaps://` to a public server chaining to a root not
   yet in `ROOT` connects (AuthRoot fetched); that a revoked server certificate fails with `CRYPT_E_REVOKED` while an
   unreachable CRL distribution point passes (the SSL policy honouring

@@ -43,23 +43,13 @@
 build/
 .cache/
 
-# Beads / Dolt files (added by bd init)
-.dolt/
-*.db
-.beads-credential-key
-.beads/proxieddb/
-*.gate.lock*
-
 # Stray CMake in-source build output
 CMakeCache.txt
 CMakeFiles/
 
-# Agent tooling (Claude Code, beads skills): local only
+# Agent tooling (Claude Code): local only
 .claude/
 .agents/
-
-# beads issue tracker: local only
-.beads/
 
 # Conan test_package output
 CMakeUserPresets.json

@@ -6,7 +6,6 @@ checks, blocking facade, `ldapsearch`). The original roadmap (GitHub
 tickets #2 to #20, done by 2026-10-07) and the pre-implementation API
 sketch `api_prototype.cpp` were removed once finished; see the git history.
 "Implemented" notes say where the code differs from the original plan.
-Remaining work is tracked in beads (`bd list`).
 
 Definition of done for a change: GCC 16 Debug with
 `-DJHETZ_LDAP_SANITIZE=ON` (warnings are errors by default) builds without warnings
@@ -565,7 +564,7 @@ an error: it is not a valid answer). referral (10) is an error with the
 URIs in `error::referrals`; saslBindInProgress (14) is an error for a
 simple bind and the "continue" signal of `sasl_bind` (#11).
 
-Layering (coro-ldap-aw4): `connection`, `client` and the sync facades
+Layering: `connection`, `client` and the sync facades
 keep only the protocol operations. Who am I? and Password Modify, with
 `change_password()` / `reset_password()` over it, are free functions over
 `ldap::extended_directory` (extended_operations.hpp), written once for
@@ -641,7 +640,7 @@ the work. Dropping it is not the thread's end, though: Corosio's
 `work_finished()` decrements the count and then calls `stop()`, which
 locks the scheduler's mutex, and in between the I/O thread can see no
 work left, return from `run()` and let the owner destroy the io_context
-(a heap-use-after-free under ASan, coro-ldap-2px.1.1); and the thread
+(a heap-use-after-free under ASan); and the thread
 still runs its own teardown (the closure, libkrb5's thread-local
 destructors) after that. So the threads are not detached: a Capy
 service of the io_context (`offload_threads`, `src/connection/sasl_offload.cpp`) owns
@@ -688,7 +687,7 @@ client-final-message with the proof; PBKDF2's cost is the server's
 choice (about 0.45 µs per iteration on a current x86-64 core: 2 ms at
 4096, 0.45 s at 1'000'000), so above `offload_above_iterations` (16'384,
 about 7 ms) `offload_step()` hands it to `sasl_bind` to run on a thread
-of its own (coro-ldap-zzz). Up to it, a thread start (tens of µs) and the
+of its own. Up to it, a thread start (tens of µs) and the
 two extra hops through the scheduler are not worth it, the common server
 defaults (4096, cyrus-sasl's 10'000) stay inline; under `unsafe_io` an
 offloaded PBKDF2 works as under `safe`; under `unsafe` (`can_offload` false)
@@ -731,8 +730,7 @@ and it is cut on a code point boundary. Contexts do not name the
 mechanism (`sasl_bind` prefixes "sasl bind SCRAM-SHA-256"). Tested with the RFC 7677 vector and against
 slapd with cyrus-sasl's scram plugin.
 
-TLS channel bindings and SCRAM-SHA-256-PLUS (coro-ldap-cm2;
-`channel_binding.hpp`, RFC 5056). Corosio's `openssl_stream` does not
+TLS channel bindings and SCRAM-SHA-256-PLUS (`channel_binding.hpp`, RFC 5056). Corosio's `openssl_stream` does not
 expose its `SSL`, so `tls_handshake()` (src/net/tls.cpp) installs a
 verify callback in both verification modes (in the insecure mode it
 accepts everything, so that OpenSSL walks down to the leaf whatever is
@@ -842,7 +840,7 @@ client certificate after the handshake) fails the connection with an
 error comparing equal to `cond::tls_failure`. The OpenSSL calls there and
 in the end-point hashes bracket their work with `ERR_set_mark()` /
 `ERR_pop_to_mark()`, so the application's thread error queue is left as
-it was. GSSAPI channel bindings (coro-ldap-ipb, below) use the same
+it was. GSSAPI channel bindings (below) use the same
 `sasl_bind_context::bindings` (tls-server-end-point, prefixed, as
 `application_data`). Tested: the hash choice for ECDSA (SHA-224/256/384,
 SHA-1), RSA (SHA-512, SHA-1, MD5), RSASSA-PSS (SHA-384), Ed25519;
@@ -952,7 +950,7 @@ Failures are `client_errc::gssapi_failure`
 (`cond::auth_failed`) with the call's name and `gss_display_status`'s
 major and minor messages (sanitized, as server text is), never tokens.
 Names are UTF-8, checked (well-formed, no control characters) and given
-to GSS-API as is. Security layers (coro-ldap-c83, opt-in: the default
+to GSS-API as is. Security layers (opt-in: the default
 stays "none", TLS being the recommended protection): with
 `security_layer` integrity, confidentiality or best_offered (the
 strongest offered; over TLS none when offered, TLS protecting the
@@ -1007,7 +1005,7 @@ notes: its "LDAP server signing requirements" policy, when it requires
 signing, refuses no-layer SASL binds over plain LDAP
 (strongerAuthRequired, 00002028), so use TLS there; its "LDAP channel
 binding" policy (LdapEnforceChannelBinding), when "Always", refuses them
-over TLS without channel bindings. Channel bindings (coro-ldap-ipb):
+over TLS without channel bindings. Channel bindings:
 `prepare()` computes the `gss_channel_bindings_struct`'s application data
 once per bind (`detail::gssapi_channel_binding_data`, a pure function):
 over TLS, "tls-server-end-point:" followed by the connection's RFC 5929
@@ -1025,7 +1023,7 @@ tls-server-end-point:" (Microsoft's SEC_CHANNEL_BINDINGS documentation),
 and AD checks that; OpenLDAP's libldap builds the same bytes
 (`ldap_pvt_sasl_cbinding`, "tls-server-end-point:" + hash); OpenJDK's
 JDK-8245527 (AD channel binding for JNDI/GSS) does the same. slapd does
-not check them (coro-ldap-2hr): cyrus-sasl's gssapi plugin passes
+not check them: cyrus-sasl's gssapi plugin passes
 GSS_C_NO_CHANNEL_BINDINGS to `gss_accept_sec_context` and
 `gss_init_sec_context` in 2.1.28, its latest release (Arch's package
 too); its unreleased master (commit 8735185, "don't enable GSSAPI
@@ -1049,7 +1047,7 @@ policy "Never") ignores the client's, and the opt-out
 other bindings (a TLS-terminating proxy in front). No bindings without
 TLS. Over TLS a connection without a tls-server-end-point hash fails
 `start()` with `client_errc::tls_required` before anything is sent (as
-SCRAM-PLUS, coro-ldap-2y3), never an unbound bind. The RFC form has no
+SCRAM-PLUS), never an unbound bind. The RFC form has no
 hash for a certificate whose signature algorithm has no single hash
 function (Ed25519, Ed448, ML-DSA and SLH-DSA in OpenSSL 3.5+) or that
 OpenSSL does not know (`X509_get_signature_info` fails), the openldap
@@ -1065,8 +1063,8 @@ checksum without KERB_AP_OPTIONS_CBT; AD with "When supported" too).
 value, since a certificate without a hash is an EdDSA or post-quantum
 one (`none`, or for EdDSA the openldap form, which hashes it with
 SHA-256) or one OpenSSL cannot handle. Not tls-exporter: neither AD nor
-slapd takes it for GSSAPI. With bindings the client also asserts them
-(coro-ldap-52i): `gss_init_sec_context` gets GSS_C_CHANNEL_BOUND_FLAG
+slapd takes it for GSSAPI. With bindings the client also asserts them:
+`gss_init_sec_context` gets GSS_C_CHANNEL_BOUND_FLAG
 (2048, spelled out like the mechanism OID: MIT declares it in
 gssapi_ext.h, which Heimdal lacks), and MIT krb5 1.19+
 (init_sec_context.c, `cbt_flag` to AP_OPTS_CBT_FLAG) then puts
@@ -1090,7 +1088,7 @@ and end to end against slapd (cyrus-sasl's gssapi plugin, which ignores
 the bindings: the binds over TLS only show that sending them does no
 harm) and a throwaway MIT KDC (`tests/integration/run_kdc.sh`). The
 bindings are checked end to end without slapd (`kerberos.channel_binding`,
-under run_kdc.sh only, coro-ldap-oil): `start()`'s AP-REQ goes straight
+under run_kdc.sh only): `start()`'s AP-REQ goes straight
 to `gss_accept_sec_context`, which accepts it when given no bindings or
 the same ones (then with GSS_C_CHANNEL_BOUND_FLAG in its `ret_flags`),
 refuses it with GSS_S_BAD_BINDINGS when given others, and accepts
@@ -1102,7 +1100,7 @@ accepted by the strict DC (a search then runs through the layer), and
 over ldaps:// both DCs accept the tls-server-end-point bindings, the
 strict one checking them. Against Windows AD it is not tested.
 
-NTLM (`sasl_ntlm.hpp`, coro-ldap-ite; MS-NLMP is the authority for the
+NTLM (`sasl_ntlm.hpp`; MS-NLMP is the authority for the
 names, the field order and the flags): an NTLMv2 password bind for
 Active Directory where Kerberos is not available, as Samba's libads,
 python-ldap3 and Rust's ldap3 do it. The SASL mechanism is GSS-SPNEGO
@@ -1154,8 +1152,8 @@ TLS; with `ntlm_channel_binding::none` over TLS no MsvAvChannelBindings at
 all (Samba's NTLMSSP server, with channel binding optional, lets only an
 exchange without the pair through: "explicit 16 zeros in
 MsvChannelBindings are not enough", auth/ntlmssp/ntlmssp_server.c; found
-by `integration.samba_ad`, coro-ldap-ite.2). Over TLS without a hash,
-`start()` fails with `tls_required` (as GSSAPI, coro-ldap-2y3: never an
+by `integration.samba_ad`). Over TLS without a hash,
+`start()` fails with `tls_required` (as GSSAPI: never an
 unbound bind a man in the middle could pick). `channel_binding_used()`
 says tls_server_end_point when the exchange carried bindings, never
 tls-exporter. `require_tls` (true by default) fails `start()` with
@@ -1198,7 +1196,7 @@ non-ASCII binds with a non-BMP password over ldaps:// and StartTLS,
 channel binding required and optional, and plain ldap://. Not tested
 against Windows AD itself.
 
-NTLM's security layer (coro-ldap-ite.1; MS-NLMP section 3.4, with
+NTLM's security layer (MS-NLMP section 3.4, with
 extended session security, key exchange and 128-bit keys only) is opt-in:
 `sasl_ntlm_options::security_layer` is a `sasl_protection`, none by
 default, integrity (signing) or confidentiality (signing and sealing),
@@ -1227,7 +1225,7 @@ GENSEC_FEATURE_LDAP_STYLE, `force_wrap_seal` in
 auth/ntlmssp/ntlmssp_server.c, which says it follows Windows) and refuses
 a buffer that is only signed ("NTLMSSP NTLM2 packet check failed due to
 invalid signature", the connection closed after the bind); found by
-`integration.samba_ad` (coro-ldap-ite.9). So `security_layer =
+`integration.samba_ad`. So `security_layer =
 integrity` negotiates SIGN without SEAL and still seals, and
 `connection::security_layer()` reports confidentiality. Samba before the
 fix of its bug 13427 (4.7/4.8, 2018) also expects SEAL in the negotiated
@@ -1290,7 +1288,7 @@ connection: `error::referrals` and `search_stream::references()` keep the
 URIs as sent; `url::parse_list()` / `reference_urls()` parse them, leaving
 out those that are not LDAP URLs.
 
-Referral chasing is opt-in (coro-ldap-d8n), in three layers:
+Referral chasing is opt-in, in three layers:
 
 - `referred_request(url, request)` (`referral.hpp`, the codec) builds the
   request that progresses an operation at a referral's target, for a search,
@@ -1471,7 +1469,7 @@ on the connection's strand, or destroys it there after an error, so the
 paged_search ends before the result is delivered; `sync::search_paged`
 runs it on the I/O thread and needs nothing more.
 
-The names follow one rule in every layer (coro-ldap-bhe.5): `search_paged`
+The names follow one rule in every layer: `search_paged`
 returns every page collected (the async free function, `sync::search_paged`,
 both repositories), `search_paged_stream` returns the stream (async only,
 as `search_stream` is), so a name never means a stream in one mode and a
@@ -1590,7 +1588,7 @@ is sent:
   sending. There is no `result<filter>` overload, so composing typed
   filters stays an expression.
 
-This was a breaking change (coro-ldap-vcp): before it `encode` returned
+This was a breaking change: before it `encode` returned
 `std::string` only, `to_attributes` returned the vector itself, and
 `change<T>::wire` was a plain `modify_change`, so ill-formed UTF-8 in a
 string member went to the server (which answered
@@ -1923,7 +1921,7 @@ co_await people.remove("jdoe");
   the outcome: a mismatch fails every later operation with
   `schema_mismatch`, a load failure is retried by the next operation.
   Over a client that is one check for the whole pool (section 6).
-- One `ldap::repository<Naming, D>` serves both modes (coro-ldap-3jj.5):
+- One `ldap::repository<Naming, D>` serves both modes:
   each public member is written once and forwards to a private member
   coroutine (`get_on`, `modify_on`, ...) over an async directory `s`,
   through a private `call(make_task)`. Over an async `D`, `call` returns
@@ -2234,11 +2232,11 @@ warning, `update_if` with its default guard fails with
 "attribute jpegPhoto: no equality rule, an assertion on it is always
 Undefined (use ldap::versioned_by)") before sending; `versioned_by`,
 `update` and the other operations are not affected. The
-connection itself caches nothing about the server (coro-ldap-aw4.1: its
+connection itself caches nothing about the server (its
 schema cache and `connection_options::schema_check` are gone).
 
 Over an `ldap::client` the repository checks once, not per pooled connection
-or server (coro-ldap-2cx.2.2): a client reports no `is_tls()` or
+or server: a client reports no `is_tls()` or
 `security_layer()`, so the outcome is never checked again, and the
 operations that follow may run on any server of the pool, failover
 included. So every server of a pool must serve the same schema; for a
@@ -2431,7 +2429,7 @@ Implemented under it (step 4, `jhetz_ldap`, namespace `ldap::net`):
   as Corosio reads it (certificates up to the first text without a PEM
   block), and a certificate that does not parse is named by its position
   ("certificate 2 does not parse") before any network traffic.
-- Windows default verification (coro-ldap-1q5; unverified, no Windows
+- Windows default verification (unverified, no Windows
   build yet): with no `ca_file`, `ca_dir` or `ca_pem`, the verify
   callback hands the server's chain (the leaf, then what the server sent)
   to CryptoAPI as wldap32 does: `CertGetCertificateChain` for serverAuth
@@ -2763,7 +2761,7 @@ Implemented (steps 5a and 5b, `ldap::connection`, also in `jhetz_ldap`):
   resource, held by the connection handles, each outstanding operation,
   each stream, paged search and transaction, and the reader and writer
   frames. Moving a connection or stream is a pointer move. A connection is
-  copyable (coro-ldap-vk8, like Rust ldap3's `Ldap`): the block also counts
+  copyable (like Rust ldap3's `Ldap`): the block also counts
   the handles, apart from the other references, so the last handle's
   destruction closes the connection while streams and tasks still hold the
   block; they finish with `not_connected` and release it. The handle count
@@ -2771,14 +2769,14 @@ Implemented (steps 5a and 5b, `ldap::connection`, also in `jhetz_ldap`):
   reach zero, whatever threads drop the handles; a new handle is only made
   from a live one, so the count never rises from zero. `close()` and
   `unbind()` act on the shared state, so through any handle they end the
-  session for every copy. A separate `shared_connection` type was dropped
-  (coro-ldap-tfn): the connection itself is the shared handle. The public handles
+  session for every copy. A separate `shared_connection` type was dropped:
+  the connection itself is the shared handle. The public handles
   (`connection`, `net::transport`, the streams, `transaction`) hold their
   state by pointer for shared lifetime and address stability, not as a
   compilation firewall: the connection's `detail::core_ref` is shared
   with its tasks, and the transport's block is self-referential (a
   reference-mode TLS stream over its socket, views of both).
-- Threading (coro-ldap-nj9): the usual deployment is one io_context run
+- Threading: the usual deployment is one io_context run
   by a thread pool, so thread safety is built in, not a convention. The
   connection's state runs on a `capy::strand` over the io_context's
   executor (`connection::executor_type`, `executor()`): the writer, the
@@ -2823,8 +2821,7 @@ Implemented (steps 5a and 5b, `ldap::connection`, also in `jhetz_ldap`):
     detected today (the strand's lock is private, and `stopped()` says
     nothing about threads still in a handler; TSan reports a violation).
     The way out
-    is upstream: a synchronous try-enter on `capy::strand` (coro-ldap-nj9.11
-    tracks it; nj9.10 has the proposal), after which `run_on_strand`
+    is upstream: a synchronous try-enter on `capy::strand`, after which `run_on_strand`
     runs the work inline when the strand is idle and posts it otherwise.
     Rejected meanwhile: always posting (after `run()` returns from a stop,
     destroying a connection would no longer close it; the cleanup waits
@@ -2906,7 +2903,7 @@ Implemented (steps 5a and 5b, `ldap::connection`, also in `jhetz_ldap`):
   lease outliving its client cannot; not owning when made by a
   `sync::connection`, whose core it must not outlive: a move keeps the
   core, a reconnect `c = sync::connect(...)` destroys it).
-- Free functions run through one generic entry (coro-ldap-aw4.5): the
+- Free functions run through one generic entry: the
   facades re-declare only the protocol operations (`connection_api`, the
   client's forwarders); every convenience over `ldap::connection` or
   `ldap::client` runs on them with `sync::run(d, make_task, args...)`,
@@ -2956,7 +2953,7 @@ Implemented (steps 5a and 5b, `ldap::connection`, also in `jhetz_ldap`):
 - The facade exposes exactly the same request, entry, error and mapping types;
   only the calling convention differs.
 
-### Binds return the handle (coro-ldap-j0e)
+### Binds return the handle
 
 `simple_bind`, `sasl_bind` and `start_tls` return the connection handle
 on success (`task<result<connection>>`, a copy of `*this`;
@@ -3251,13 +3248,13 @@ and read through `detail::lease_access`.
   does (both derive from `detail::lease_base`: `server()`, `release()`,
   `operator bool`); its `simple_bind`, `sasl_bind`, `start_tls`, `unbind`
   and `close` change the session for every lease sharing the connection
-  (a bind retires it, see below). coro-ldap-9uu had a
-  `shared_connection` type without those five, so that misuse would not
-  compile; coro-ldap-tfn removed it by user decision (it was not
+  (a bind retires it, see below). An earlier
+  `shared_connection` type without those five made that misuse not
+  compile; it was removed (it was not
   useful), and what took one (the free `chase_search`, `chase_compare`,
   `make_same_policy_connector`, `ad::change_password` /
   `reset_password`) takes `connection &` again. Copying the leased
-  `connection` (coro-ldap-vk8) makes a handle the pool does not track: the
+  `connection` makes a handle the pool does not track: the
   pool's bookkeeping counts leases, not handles, and it ends a connection
   leaving the pool with an explicit `close()` or `unbind()`, never by
   dropping its own handle, so the session ends for such copies too; an
@@ -3466,7 +3463,7 @@ and read through `detail::lease_access`.
   `extended`, the `connection` names and shapes (`extended` is one: an
   extended operation may change the directory, so it is retried only
   after `not_sent`; the free `ldap::who_am_i` and password calls run on
-  it, and Who am I? lost its read retry, coro-ldap-aw4.4). Typed CRUD is a layer over the client and
+  it, and Who am I? lost its read retry). Typed CRUD is a layer over the client and
   the connection (`ldap::repository`, section 4). Each acquires a shared
   lease, runs the operation and returns the lease, like the read
   forwarders, but retries only after `client_errc::not_sent`: the request
@@ -3530,7 +3527,7 @@ and read through `detail::lease_access`.
   destroys the stream on the connection's strand and returns once the
   lease's return is queued on the client's strand, so a `sync::client`
   destroyed next unbinds that connection instead of closing it as still
-  leased (coro-ldap-44h).
+  leased.
   Lifetime: the destructor closes the `ldap::client` on the I/O thread
   and drops its share of the core. The last owner (the client, or the
   last lease alive) destroys the `ldap::client` there and joins: the
@@ -3628,7 +3625,7 @@ and read through `detail::lease_access`.
   `max_listed_attempts`), never for references left unexamined or switched off.
   `sync::client`'s `search()` and `compare()` chase through
   `ldap::client`'s.
-- Later (beads): a background prober, DNS SRV, weighted or round-robin
+- Later: a background prober, DNS SRV, weighted or round-robin
   selection, per-identity sub-pools, pooled referred connections.
 
 ## 12. Active Directory layer (`ldap::ad`)
