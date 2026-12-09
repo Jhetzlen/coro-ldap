@@ -56,8 +56,12 @@ class JhetzLdapConan(ConanFile):
     def requirements(self):
         self.requires("icu/[>=74 <80]")
         if self.options.net:
-            self.requires("corosio/cci.20261120", transitive_headers=True, transitive_libs=True)
-            self.requires("capy/cci.20261119", transitive_headers=True, transitive_libs=True)
+            # 0.4.0 and earlier build against the older Capy and Corosio.
+            old = Version(self.version) <= "0.4.0"
+            corosio = "cci.20261120" if old else "cci.20261208"
+            capy = "cci.20261119" if old else "cci.20261208"
+            self.requires(f"corosio/{corosio}", transitive_headers=True, transitive_libs=True)
+            self.requires(f"capy/{capy}", transitive_headers=True, transitive_libs=True)
             self.requires("openssl/[>=3 <4]")
             # On Windows SSPI, part of the OS.
             if self.options.gssapi and self.settings.os != "Windows":

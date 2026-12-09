@@ -101,7 +101,7 @@ auto apply(replica &r, ldap::result<std::optional<ldap::search_stream::item>> &i
 // Writes `m` on the server's end after `after`, outside the script.
 auto send_later(net::transport t, ldap::message m, std::chrono::milliseconds after) -> capy::task<void>
 {
-	co_await corosio::delay(after);
+	(void)co_await corosio::delay(after);
 	const auto bytes = bytes_of(m);
 	if (auto w = co_await net::write_bytes(t, std::as_bytes(std::span(bytes))); !w) {
 		throw std::runtime_error("write: " + std::string(w.error().message()));

@@ -2,3 +2,6 @@ sources:
   "cci.20261119":
     url: "https://github.com/cppalliance/capy/archive/6a9569060f999453e1f7b59cc9ae31c808c0778b.tar.gz"
     sha256: "e08c47c3c91c1a6f5f37d3af450695a8e4fd8e573b1b53276e07643171db6f35"
+  "cci.20261208":
+    url: "https://github.com/cppalliance/capy/archive/607c901cd70b76940b3023ba7d9ea6026e6986fc.tar.gz"
+    sha256: "34d75661f6eec0dd502d9585d17ef7d8c21992ba945d55aa59b22082553d4e3e"

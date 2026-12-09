@@ -1561,7 +1561,7 @@ TEST_CASE("integration: concurrent paged searches with and without sorting", "[i
 		CHECK(a1->cookie != b1->cookie);
 		// A's cookie, filter and sort get B's second page (the sssvlv bug).
 		INFO(
-		  "pinned slapd sssvlv bug (coro-ldap-seo): if this fails slapd fixed it; update search_paged notes, "
+		  "pinned slapd sssvlv bug: if this fails slapd fixed it; update search_paged notes, "
 		  "docs/API.md, this section");
 		auto a2 = uid_page_by_hand(ioc, c, hundred_users(0, true), { .page_size = 20, .cookie = a1->cookie });
 		INFO((a2.has_value() ? std::string{} : a2.error().message()));

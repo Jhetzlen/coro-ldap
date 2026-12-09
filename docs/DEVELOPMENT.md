@@ -130,7 +130,7 @@ new build tree.
 ### Shared libraries
 
 `-DBUILD_SHARED_LIBS=ON` builds `jhetz_ldap_core`, `jhetz_ldap` and
-`jhetz_ldap_ad` as shared libraries (`libjhetz_ldap.so.0.4.0`, SONAME
+`jhetz_ldap_ad` as shared libraries (`libjhetz_ldap.so.0.4.1`, SONAME
 `libjhetz_ldap.so.0.4`, since a 0.x minor version may break the ABI; DLLs
 on Windows); without it they are static. Both are tested, in CI too. Our
 libraries are always position-independent, and so are the fetched Capy and
@@ -414,7 +414,7 @@ u:EXAMPLE\jdoe`; `klist` then lists a service ticket for
   offset, not "CET").
 - Static ICU (`U_STATIC_IMPLEMENTATION`, above) and a static OpenSSL's
   extra system libraries.
-- CryptoAPI chain verification (coro-ldap-1q5), beyond the `[tls]` tests
+- CryptoAPI chain verification, beyond the `[tls]` tests
   (which pass): that `ldaps://` to a public server chaining to a root not
   yet in `ROOT` connects (AuthRoot fetched); that a revoked server certificate fails with `CRYPT_E_REVOKED` while an
   unreachable CRL distribution point passes (the SSL policy honouring

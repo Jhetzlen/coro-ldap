@@ -303,7 +303,7 @@ inline constexpr int small_socket_buffer = 64 * 1024;
 // The client's SO_SNDBUF with socket_buffers::small. Winsock takes a whole
 // overlapped send into its buffer whenever that holds less than SO_SNDBUF,
 // so a 1 MiB write completes past a 64 KiB buffer and the writer never
-// parks (coro-ldap-0wp). With 0 it buffers nothing: the send completes as
+// parks. With 0 it buffers nothing: the send completes as
 // the peer acknowledges it, and stays pending once the peer's window closes.
 #ifdef _WIN32
 inline constexpr int small_send_buffer = 0;

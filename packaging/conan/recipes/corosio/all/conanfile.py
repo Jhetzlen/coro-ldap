@@ -8,13 +8,19 @@ from conan.tools.files import copy, get, rmdir, save
 required_conan_version = ">=2.28"
 
 # CMAKE_PROJECT_INCLUDE: Corosio links Boost::capy without finding it, and
-# its install rules look for a target named boost_capy.
+# its install rules at cci.20261120 look for a target named boost_capy.
 _CAPY_IMPORTED = """\
 find_package(boost_capy CONFIG REQUIRED)
 if(NOT TARGET boost_capy)
     add_library(boost_capy ALIAS Boost::capy)
 endif()
 """
+
+# The Capy each Corosio version builds against.
+_CAPY = {
+    "cci.20261120": "cci.20261119",
+    "cci.20261208": "cci.20261208",
+}
 
 
 class CorosioConan(ConanFile):
@@ -41,7 +47,7 @@ class CorosioConan(ConanFile):
         cmake_layout(self, src_folder="src")
 
     def requirements(self):
-        self.requires("capy/cci.20261119", transitive_headers=True, transitive_libs=True)
+        self.requires(f"capy/{_CAPY[str(self.version)]}", transitive_headers=True, transitive_libs=True)
         self.requires("openssl/[>=3 <4]", transitive_headers=True, transitive_libs=True)
 
     def validate(self):

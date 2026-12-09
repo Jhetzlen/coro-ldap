@@ -483,8 +483,8 @@ itself needs only ICU.
   `task<result<connection>>`: a copy of the handle on success, another
   handle on the same session (`.and_then` chains on it), the error alone
   on failure, the caller's handle staying valid; a failed bind leaves the
-  session anonymous for every copy (RFC 4511 section 4.2.1). Breaking
-  (coro-ldap-j0e): they returned `task<result<void>>`; `session_setup`
+  session anonymous for every copy (RFC 4511 section 4.2.1). Breaking:
+  they returned `task<result<void>>`; `session_setup`
   stays `task<result<void>>` (a setup returning a bind's task converts its
   result). DESIGN.md section 7, "Binds return the handle", has why no
   `bound_connection` type.
@@ -665,7 +665,7 @@ itself needs only ICU.
   written fails with `not_sent`, a second `unbind()` with `not_connected`;
   the connection is closed even if the write fails or the task is
   cancelled.
-  Threading (coro-ldap-nj9): a connection may be used from any number of
+  Threading: a connection may be used from any number of
   threads, on an io_context run by one thread or a pool.
   `connection::executor_type` is a `capy::strand` of the io_context's
   executor; every operation of the connection, its streams, paged searches
@@ -867,7 +867,7 @@ itself needs only ICU.
   bounded only by itself, and its connection is then not used. The
   connector's connections must belong to the origin's executor, and the
   origin and those connections must outlive the task.
-- `jhetz/ldap/extended_operations.hpp` (coro-ldap-aw4.4): the standard
+- `jhetz/ldap/extended_operations.hpp`: the standard
   extended operations as free functions over `ldap::extended_directory`
   (anything with `connection`'s `extended()`: `connection`, `client`),
   written once: `who_am_i(d,
@@ -1335,19 +1335,18 @@ itself needs only ICU.
   syntax (Octet String, JPEG, Fax, Certificate, Certificate List,
   Certificate Pair, Audio, Binary; see `value_rejected_syntaxes`) is a
   `syntax_mismatch`: map userPassword and the like to `ldap::binary`.
-- `jhetz/ldap/directory.hpp` (coro-ldap-2cx.1): the `ldap::directory`
+- `jhetz/ldap/directory.hpp`: the `ldap::directory`
   concept, the protocol operations a layer runs on (`search`, `add`,
   `modify`, `del`, `modify_dn`, `compare` with `connection`'s signatures
   and results), satisfied by `connection` and `client`; `ldap::load_schema(directory &)`, the subschema
   read over the public `search`; a limit code with no entry on either
-  read is an error. `ldap::load_schema(client &)` (coro-ldap-2cx.2.2,
-  defined in jhetz::ldap) runs both searches on one shared lease, so
+  read is an error. `ldap::load_schema(client &)` (defined in jhetz::ldap) runs both searches on one shared lease, so
   the root DSE and the subschema come from the same server, and runs
   them once more on a new lease after `cond::connection_lost` (not after
   busy or unavailable); `sync::load_schema(d)` runs it on a sync facade
   (the facade's own `not_connected` and `would_deadlock` with the context
   "load schema" too).
-- `jhetz/ldap/repository.hpp` (coro-ldap-2cx.1, DESIGN.md section 4):
+- `jhetz/ldap/repository.hpp` (DESIGN.md section 4):
   `ldap::repository`, typed CRUD of one mapped struct under a base DN, each
   entry named by one member: `ldap::repository people(source, base,
   ldap::named_by<&person::uid>, repository_options{.schema_check})`, the
@@ -1466,7 +1465,7 @@ itself needs only ICU.
   `ldap::connect`, without an io_context); reconnecting is
   `c = sync::connect(...)`. A connected one owns an io_context and an I/O
   thread in one shared heap core: it is copyable, a copy being another
-  handle on that thread and connection (coro-ldap-vk8; `close()` or
+  handle on that thread and connection (`close()` or
   `unbind()` through any copy ends it for all), and moves and copies keep
   its transactions valid (destroying the last handle, or assigning a new
   connection over it to reconnect, closes the connection, joins the thread
@@ -1485,8 +1484,8 @@ itself needs only ICU.
   itself: a lease is move-only and a copy of its connection would not be
   a lease), so `sync::connect(...).and_then(bind).and_then(search)` reads
   flat (`examples/chain.cpp`); on failure the error alone, the handle
-  staying valid and the session anonymous after a failed bind. Breaking
-  (coro-ldap-j0e): they returned `result<void>`. `search_stream(params, mr)` returns a
+  staying valid and the session anonymous after a failed bind. Breaking:
+  they returned `result<void>`. `search_stream(params, mr)` returns a
   `sync::search_stream`, whose `next()` and `next_item()` block until the
   next message, `done()`, `references()`, `reference_urls(mr)` and
   `controls()` copy the stream's state from the I/O thread, and which
@@ -1499,7 +1498,7 @@ itself needs only ICU.
   page);
   `sync::search_paged(c, params, page_size, max_pages, mr)` (also on a
   sync lease and a `sync::client`) is `ldap::search_paged`, blocking.
-  `sync::run(d, make_task, args...)` (coro-ldap-aw4.5) runs any async
+  `sync::run(d, make_task, args...)` runs any async
   free function on a facade: `make_task(a, args...)` is called on the
   I/O thread with the facade's `ldap::connection` (a `sync::connection`'s
   or a lease's) or `ldap::client` and the task it returns is waited for,
@@ -1551,7 +1550,7 @@ itself needs only ICU.
   sharing it); `acquire_exclusive() -> task<result<exclusive_lease>>`, the
   full `connection` on an idle or new connection nobody else uses while it
   is held (for binds, `start_tls()`, `unbind()`). The handle a bind or
-  `start_tls()` through a lease returns (coro-ldap-j0e) is a copy of the
+  `start_tls()` through a lease returns is a copy of the
   leased connection, not a lease: keep chaining on it only while the lease
   is held. A lease returns the connection when destroyed
   or `release()`d. `max_connections` must be at least 1: 0 makes every
