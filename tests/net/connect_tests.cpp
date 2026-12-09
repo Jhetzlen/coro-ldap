@@ -550,7 +550,7 @@ namespace {
 
 auto stop_after(std::stop_source &stop, std::chrono::milliseconds after) -> capy::task<void>
 {
-	co_await corosio::delay(after);
+	(void)co_await corosio::delay(after);
 	stop.request_stop();
 }
 

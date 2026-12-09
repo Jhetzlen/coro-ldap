@@ -7,6 +7,13 @@ package matches only the same minor version (`find_package(jhetz_ldap 0.4)`,
 
 ## Unreleased
 
+## 0.4.1 (2026-12-09)
+
+### Changed
+
+- Needs newer Capy and Corosio: Capy 4a56311 and Corosio 835606d8 (2026-12-08) or later, pinned in `CMakeLists.txt` and the vcpkg ports and Conan recipes (`capy/cci.20261208`, `corosio/cci.20261208`). An installed Capy or Corosio found by `find_package` must be at least that recent. Code that uses them directly may need changes: Capy's `read.hpp` and `write.hpp` moved to `boost/capy/io/`, `async_event::wait()` and `corosio::delay()` are `[[nodiscard]]`, and Capy's stream concepts are stricter (a custom stream given to `transport::wrap`).
+- The throwaway TLS handshake that every first `make_tls_setup()` ran on a thread of its own is gone: it worked around a Corosio race on its OpenSSL ex_data slot, which two threads' first handshakes could lose (fixed in cppalliance/corosio#459). A handshake that succeeds without the certificate verify callback still fails closed.
+
 ## 0.4.0 (2026-12-01)
 
 ### Breaking

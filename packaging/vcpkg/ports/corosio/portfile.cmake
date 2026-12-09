@@ -1,8 +1,8 @@
 vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO cppalliance/corosio
-    REF 2d246de82c62a62d0da9c1e4c81a1865be7f9321
-    SHA512 553d23d367e0604b6fa1f7bd4f71fcb50d3452c7edd27acd0be58130b9a8b32e8e1e93eccd2a9fc621047efa71cde9c54d2e5889f330ba16298ef920d2129dbf
+    REF 835606d8e41809b3f5797d41b92eb5beb9e6ea3c
+    SHA512 dcd31f126af3a9f1aa090b6326f5524c313ddbbb9d71b086e4f0d179bb89969ce69fe7768d2efb86ceb4ea85c51bf3dc82f6ef234dfa56716b81c0ff8c9be9a6
     HEAD_REF develop
 )
 

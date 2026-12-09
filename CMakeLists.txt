@@ -1,7 +1,7 @@
 # jhetz::ldap - C++23 LDAP client library. Building: docs/DEVELOPMENT.md.
 cmake_minimum_required(VERSION 3.25)
 
-project(jhetz_ldap VERSION 0.4.0 LANGUAGES CXX)
+project(jhetz_ldap VERSION 0.4.1 LANGUAGES CXX)
 
 option(JHETZ_LDAP_BUILD_TESTS "Build the jhetz::ldap unit tests" ${PROJECT_IS_TOP_LEVEL})
 option(JHETZ_LDAP_BUILD_FUZZERS "Build the libFuzzer targets (Clang only)" OFF)
@@ -223,13 +223,13 @@ if(JHETZ_LDAP_BUILD_NET)
     # pinned commits (SYSTEM headers).
     FetchContent_Declare(capy
         GIT_REPOSITORY https://github.com/cppalliance/capy.git
-        GIT_TAG 6a9569060f999453e1f7b59cc9ae31c808c0778b
+        GIT_TAG 4a5631123f703cf73e2c4d353ccccce624b181c8
         SYSTEM
         FIND_PACKAGE_ARGS NAMES boost_capy CONFIG
     )
     FetchContent_Declare(corosio
         GIT_REPOSITORY https://github.com/cppalliance/corosio.git
-        GIT_TAG 2d246de82c62a62d0da9c1e4c81a1865be7f9321
+        GIT_TAG 835606d8e41809b3f5797d41b92eb5beb9e6ea3c
         SYSTEM
         FIND_PACKAGE_ARGS NAMES boost_corosio CONFIG
     )

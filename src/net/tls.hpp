@@ -59,11 +59,6 @@ struct tls_setup
 	std::shared_ptr<verify_state> state = std::make_shared<verify_state>();
 };
 
-// Runs one throwaway handshake so that Corosio allocates its ex_data slot
-// (DESIGN.md section 3); every thread using Corosio's OpenSSL streams calls
-// it first. False if it could not run.
-auto prime_corosio_openssl() noexcept -> bool;
-
 // Builds the client context from `options`, reading every file and parsing
 // every certificate; errors start with "tls: ".
 auto make_tls_setup(const tls_options &options) -> result<tls_setup>;

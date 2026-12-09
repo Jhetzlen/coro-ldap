@@ -16,7 +16,7 @@
 #include "net_test_support.hpp"
 
 #include <boost/capy/ex/run_async.hpp>
-#include <boost/capy/read.hpp>
+#include <boost/capy/io/read.hpp>
 #include <boost/capy/test/stream.hpp>
 #include <boost/corosio/endpoint.hpp>
 #include <boost/corosio/ipv4_address.hpp>

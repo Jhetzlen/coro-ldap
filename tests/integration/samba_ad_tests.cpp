@@ -22,7 +22,7 @@
 #include "jhetz/ldap/sync.hpp"
 
 #include <boost/capy/buffers.hpp>
-#include <boost/capy/write.hpp>
+#include <boost/capy/io/write.hpp>
 #include <boost/corosio/endpoint.hpp>
 #include <boost/corosio/ipv4_address.hpp>
 #include <boost/corosio/tcp_acceptor.hpp>

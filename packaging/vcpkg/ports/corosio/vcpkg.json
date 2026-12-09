@@ -1,7 +1,6 @@
 {
   "name": "corosio",
-  "version-date": "2026-11-20",
-  "port-version": 1,
+  "version-date": "2026-12-08",
   "description": "Boost.Corosio: coroutine-first networking on Capy, with OpenSSL TLS streams.",
   "homepage": "https://github.com/cppalliance/corosio",
   "license": "BSL-1.0",

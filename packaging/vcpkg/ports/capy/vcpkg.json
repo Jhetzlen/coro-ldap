@@ -1,7 +1,6 @@
 {
   "name": "capy",
-  "version-date": "2026-11-19",
-  "port-version": 1,
+  "version-date": "2026-12-08",
   "description": "Boost.Capy: coroutine primitives for asynchronous I/O (C++20).",
   "homepage": "https://github.com/cppalliance/capy",
   "license": "BSL-1.0",

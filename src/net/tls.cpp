@@ -6,10 +6,7 @@
 #include "../format_util.hpp"
 #include "../scope_util.hpp"
 
-#include <boost/capy/ex/run_async.hpp>
-#include <boost/capy/results.hpp>
 #include <boost/capy/task.hpp>
-#include <boost/corosio/io_context.hpp>
 #include <boost/corosio/openssl_stream.hpp>
 
 #include <openssl/bio.h>
@@ -29,13 +26,11 @@
 #include <fstream>
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -393,44 +388,6 @@ namespace {
 		return true;
 	}
 
-	// The stream under prime_corosio_openssl()'s handshake: every read and
-	// write fails at once, so the handshake ends at its ClientHello.
-	struct dead_stream
-	{
-		auto read_some(const auto & /*buffers*/) -> boost::capy::task<boost::capy::results<std::size_t>>
-		{
-			co_return { std::make_error_code(std::errc::not_connected), 0 };
-		}
-		auto write_some(const auto & /*buffers*/) -> boost::capy::task<boost::capy::results<std::size_t>>
-		{
-			co_return { std::make_error_code(std::errc::not_connected), 0 };
-		}
-	};
-
-	// One throwaway client handshake on a thread of its own, allocating
-	// Corosio's ex_data slot; its failure is expected.
-	auto run_throwaway_handshake() noexcept -> bool
-	{
-		bool ran = false;
-		try {
-			std::thread([&ran] {
-				try {
-					corosio::io_context ioc;
-					const corosio::tls_context ctx;
-					corosio::openssl_stream stream(dead_stream{}, ctx);
-					boost::capy::run_async(ioc.get_executor())(stream.handshake(corosio::tls_role::client));
-					ioc.run();
-					ran = true;
-				} catch (...) {
-					return;// bad_alloc: tls_handshake() still fails closed
-				}
-			}).join();
-		} catch (...) {
-			return false;// no thread (std::system_error)
-		}
-		return ran;
-	}
-
 	auto check(std::error_code ec, std::string_view what) -> result<void>
 	{
 		if (ec) {
@@ -556,23 +513,6 @@ auto fatal_with_platform_chain(int error, int depth) noexcept -> bool
 	}
 }
 
-auto prime_corosio_openssl() noexcept -> bool
-{
-	// Concurrent callers wait for the warm-up under the lock; a failed one
-	// (no thread, bad_alloc) is retried by the next caller.
-	static std::mutex mutex;
-	static bool primed = false;
-	try {
-		const std::scoped_lock lock(mutex);
-		if (!primed) {
-			primed = run_throwaway_handshake();
-		}
-		return primed;
-	} catch (...) {
-		return false;// the lock failed (std::system_error)
-	}
-}
-
 // Every field load_client_certificate() reads.
 void clear_client_certificate(tls_options &o) noexcept
 {
@@ -584,8 +524,6 @@ void clear_client_certificate(tls_options &o) noexcept
 
 auto make_tls_setup(const tls_options &o) -> result<tls_setup>
 {
-	// Before any of our tls_contexts reaches its first handshake (see tls.hpp).
-	prime_corosio_openssl();
 	tls_setup setup;
 	auto &ctx = setup.context;
 

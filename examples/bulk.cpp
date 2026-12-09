@@ -63,7 +63,7 @@ auto example(boost::corosio::io_context &ioc, std::string text) -> capy::task<in
 			continue;
 		}
 		running.changed.clear();
-		co_await running.changed.wait();
+		(void)co_await running.changed.wait();
 	}
 	if (auto unbound = co_await c->unbind(); !unbound) {
 		std::cerr << unbound.error().message() << '\n';
