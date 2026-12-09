@@ -223,7 +223,7 @@ if(JHETZ_LDAP_BUILD_NET)
     # pinned commits (SYSTEM headers).
     FetchContent_Declare(capy
         GIT_REPOSITORY https://github.com/cppalliance/capy.git
-        GIT_TAG 4a5631123f703cf73e2c4d353ccccce624b181c8
+        GIT_TAG 607c901cd70b76940b3023ba7d9ea6026e6986fc
         SYSTEM
         FIND_PACKAGE_ARGS NAMES boost_capy CONFIG
     )
