@@ -357,9 +357,8 @@ class connection::core
 
 	// The next response for `p`, waiting until `deadline` at most. On
 	// cancellation or timeout `p` is abandoned. Errors carry `context`.
-	auto next_response(detail::pending_op &p,
-	  std::optional<detail::clock::time_point> deadline,
-	  std::string_view context) -> boost::capy::task<result<message>>;
+	auto next_response(detail::pending_op &p, std::optional<detail::clock::time_point> deadline, std::string context)
+	  -> boost::capy::task<result<message>>;
 
 	// The state of `c` (null for a default-constructed or moved-from one).
 	static auto of(const connection &c) noexcept -> core * { return c.core_.get(); }
@@ -378,7 +377,7 @@ class connection::core
 
 	// Waits until no other bind exchange is in progress, then marks this one;
 	// bind_scope ends it. A bind already stopped is not sent.
-	static auto begin_bind(detail::core_ref c, std::string_view context) -> boost::capy::task<result<void>>;
+	static auto begin_bind(detail::core_ref c, std::string context) -> boost::capy::task<result<void>>;
 
 	// Ends the bind exchange begun by begin_bind(): sends the requests it
 	// held after a successful bind, fails them otherwise. Defined after

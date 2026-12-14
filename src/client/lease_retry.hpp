@@ -26,10 +26,8 @@ template<class T> auto lease_outcome(chase_result<T> &r) -> result<T> & { return
 // holds, once more on another lease. `acquire_context` prefixes an acquire
 // failure's context when not empty.
 template<class T, class Retry, class Op>
-auto retry_once_on_lease(boost::capy::task<result<lease>> first,
-  Retry retry,
-  Op op,
-  std::string_view acquire_context = {}) -> boost::capy::task<result<T>>
+auto retry_once_on_lease(boost::capy::task<result<lease>> first, Retry retry, Op op, std::string acquire_context = {})
+  -> boost::capy::task<result<T>>
 {
 	auto held = co_await std::move(first);
 	for (bool retried = false;; retried = true) {

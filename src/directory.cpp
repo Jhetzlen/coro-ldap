@@ -85,7 +85,7 @@ auto load_schema(client &c) -> boost::capy::task<result<server_schema>>
 	  c.acquire(),
 	  [](const result<server_schema> &r) { return r.error().code == cond::connection_lost; },
 	  [](const lease &held) { return load_schema(*held); },
-	  detail::load_schema_context);
+	  std::string(detail::load_schema_context));
 }
 
 }// namespace jhetz::ldap
