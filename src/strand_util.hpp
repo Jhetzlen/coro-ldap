@@ -48,6 +48,8 @@ template<class F> auto invoke_detached(F f) -> boost::capy::task<void>
 
 // Runs `f` on `strand`: at once when on it, or when the io_context is
 // stopped and not running; else posted. Allocation failure terminates.
+// The stopped case requires that no thread restart and run the io_context
+// during the call: `f` would then race the strand.
 template<class F> void run_on_strand(const io_strand &strand, F f) noexcept
 {
 	if (strand.running_in_this_thread()

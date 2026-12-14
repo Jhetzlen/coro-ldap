@@ -687,7 +687,10 @@ itself needs only ICU.
   a lease's `release()`), called from a thread outside `run()` of a
   stopped io_context, require that no thread is still inside `run()` (or
   `run_one()`, `run_for()`, `poll()`) of that io_context: join those
-  threads first. A violation is a data race, which TSan reports. With
+  threads first. Nor may another thread restart it (`restart()`, which
+  `ldap::run` calls) and run it until the call returns: the work then runs
+  at once, not on the strand. A violation is a data race, which TSan
+  reports. With
   `std::jthread`s, declaration order decides: members and locals are
   destroyed in reverse order, so declare the threads after the
   connections, clients, streams and transactions they serve, and they are
@@ -1669,7 +1672,7 @@ itself needs only ICU.
   unbind cleanly. Called from a thread outside `run()` of a stopped
   io_context, `close()`, the destructor and a lease's release have the
   temporary precondition of the connection.hpp entry's "Threading" above
-  (no thread still inside `run()`).
+  (no thread still inside `run()`, none restarting it during the call).
 - `jhetz/ldap/sync.hpp` (3pf.5): `ldap::sync::client`, the blocking facade
   over `ldap::client`. `sync::client(client_options)` owns an
   io_context and an I/O thread, where the `ldap::client` lives (session
