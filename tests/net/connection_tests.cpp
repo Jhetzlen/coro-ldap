@@ -740,6 +740,26 @@ TEST_CASE("connection: a stream destroyed early abandons its search", "[net][con
 	CHECK(m.log.received[2] == bind_request_msg(3));
 }
 
+TEST_CASE("connection: a stream destroyed during next() ends that next()", "[net][connection]")
+{
+	mock_ldap m;
+	m.serve({ step{}, step{} });// reads the search and the abandon, answers nothing
+	auto s = std::make_optional(m.run(m.conn.search_stream(people_search())));
+	REQUIRE(s->has_value());
+	outcome<ldap::result<std::optional<ldap::entry>>> first;
+	spawn(m.ioc, (*s)->next(), first);
+	drive_until(m.ioc, [&m] { return !m.log.received.empty(); });
+	CHECK_FALSE(first.done());
+	run_on(m.ioc, m.conn.executor(), [&s] { s.reset(); });
+	drive_until(m.ioc, [&first] { return first.done(); });
+	REQUIRE_FALSE(first.get().has_value());
+	CHECK(first.get().error().code == client_errc::not_connected);
+	CHECK(m.conn.outstanding_count() == 0);
+	drive_until(m.ioc, [&m] { return m.log.received.size() == 2; });
+	CHECK(m.log.received[1] == ldap::message{ 2, ldap::abandon_request{ 1 } });
+	CHECK(m.conn.is_open());
+}
+
 TEST_CASE("connection: off the strand, a stream's destructor and close() take effect when the io_context runs",
   "[net][connection][pmr]")
 {

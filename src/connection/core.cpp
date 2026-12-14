@@ -463,6 +463,7 @@ void connection::core::abandon(pending_op &p) noexcept
 	}
 	p.registered = false;
 	p.finished = true;
+	p.ready.set();
 	pending.erase(p.id);
 	stop_reader_if_idle();
 	publish();

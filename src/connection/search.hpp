@@ -34,6 +34,8 @@ struct search_stream::state
 	std::string context;// "search <base>"
 	std::optional<detail::clock::time_point> deadline{};
 	bool in_next = false;
+	// Destroyed by its stream during next(), which deletes it.
+	bool orphaned = false;
 	bool finished = false;
 	std::optional<error> error_{};
 	string_list references{};

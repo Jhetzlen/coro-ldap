@@ -44,6 +44,10 @@ namespace {
 	void delete_state_now(search_stream::state *s) noexcept
 	{
 		s->conn->abandon(s->op);
+		if (s->in_next) {
+			s->orphaned = true;// deleted when next() returns
+			return;
+		}
 		std::shared_ptr<void> owner = std::move(s->owner);// released last
 		core_ref keep = s->conn;// the state lives on the connection's resource
 		std::pmr::polymorphic_allocator<> alloc(keep->mr());
@@ -84,7 +88,12 @@ namespace {
 			  s.context + " during an earlier next() or next_item() on this search_stream");
 		}
 		s.in_next = true;
-		const detail::scope_exit reset{ [&s] { s.in_next = false; } };
+		const detail::scope_exit reset{ [&s] {
+			s.in_next = false;
+			if (s.orphaned) {
+				delete_state_now(&s);
+			}
+		} };
 
 		const core_ref conn = s.conn;
 		while (true) {
