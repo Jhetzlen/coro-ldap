@@ -291,8 +291,7 @@ TEST_CASE("sync: search_paged leaves nothing on the caller's resource once it re
 	CHECK(c.search({ .base = ldap::dn{ "ou=people,dc=example,dc=org" } }).has_value());
 }
 
-// GitHub issue #2: the stack must not grow with the number of entries (it did
-// in MSVC Debug builds, where symmetric transfer is not a tail call).
+// The stack does not grow with the number of entries.
 TEST_CASE("sync: a search with thousands of entries", "[net][sync]")
 {
 	server_thread srv;

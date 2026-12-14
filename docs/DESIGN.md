@@ -2573,6 +2573,11 @@ Implemented (steps 5a and 5b, `ldap::connection`, also in `jhetz_ldap`):
   reader wait for one slow consumer and stall every other operation, and a
   caller who waits on another operation before draining a stream would
   deadlock. Abandoning (destroying the stream) is the way to stop a search.
+  Taking responses already queued completes without suspending, and the
+  awaiter is resumed by symmetric transfer, which MSVC does not make a
+  tail call without optimization: each step would leave frames on the
+  stack. So after `max_responses_without_suspending` (16) in a row, the
+  next one goes through a post, which unwinds the stack.
 - Cancellation (5b): operations wait on a `capy::async_event`, wrapped in
   `corosio::timeout` when a deadline applies (`search_params::timeout`,
   else `connection_options::operation_timeout`; a search's deadline covers

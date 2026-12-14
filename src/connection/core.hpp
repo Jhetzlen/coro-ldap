@@ -159,12 +159,8 @@ namespace detail {
 		std::optional<std::pmr::deque<message>> rest_{};
 	};
 
-	// A task completing without suspending resumes its awaiter by symmetric
-	// transfer, which MSVC does not make a tail call without optimization:
-	// each such co_await leaves frames on the stack until something suspends.
-	// A loop over messages already queued (a large search result) would grow
-	// it by each message (GitHub issue #2). So every this many in a row,
-	// next_response goes through a post, which unwinds the stack.
+	// Queued responses next_response returns in a row before it goes
+	// through a post.
 	inline constexpr std::uint32_t max_responses_without_suspending = 16;
 
 	// One outstanding request, registered by message id while it waits for
