@@ -177,6 +177,10 @@ namespace detail {
 	struct server_health
 	{
 		explicit server_health(const backoff_options &b) : backoff(&b), rng(std::random_device{}()) {}
+		server_health(const server_health &) = delete;
+		auto operator=(const server_health &) -> server_health & = delete;
+		server_health(server_health &&) = delete;
+		auto operator=(server_health &&) -> server_health & = delete;
 
 		const backoff_options *backoff;
 		std::vector<server_state> servers{};
@@ -364,6 +368,10 @@ namespace detail {
 		connection_pool(corosio::io_context &io, const client_options &o, const server_health &h) noexcept
 		  : ioc(&io), options(&o), health(&h)
 		{}
+		connection_pool(const connection_pool &) = delete;
+		auto operator=(const connection_pool &) -> connection_pool & = delete;
+		connection_pool(connection_pool &&) = delete;
+		auto operator=(connection_pool &&) -> connection_pool & = delete;
 
 		corosio::io_context *ioc;
 		const client_options *options;
@@ -692,6 +700,11 @@ namespace detail {
 				}
 			}
 		}
+
+		client_state(const client_state &) = delete;
+		auto operator=(const client_state &) -> client_state & = delete;
+		client_state(client_state &&) = delete;
+		auto operator=(client_state &&) -> client_state & = delete;
 
 		corosio::io_context *ioc;
 		// Everything below is used on it.
