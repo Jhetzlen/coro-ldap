@@ -70,7 +70,7 @@ namespace {
 
 auto simple_bind_setup(dn name, std::string password) -> session_setup
 {
-	return [name = std::move(name), password = detail::secret_string{ password }](
+	return [name = std::move(name), password = detail::secret_string{ std::move(password) }](
 			 connection &c) -> capy::task<result<void>> { return setup_done(c.simple_bind(name, password.text)); };
 }
 

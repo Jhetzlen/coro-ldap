@@ -443,18 +443,18 @@ sasl_ntlm::sasl_ntlm(std::string username, std::string password, sasl_ntlm_optio
   : impl_(std::make_unique<impl>())
 {
 	impl_->username_ = std::move(username);
-	impl_->password_ = password;
+	impl_->password_ = std::move(password);
 	impl_->options_ = std::move(options);
-	wipe_string(password);// copied to impl_->password_
+	wipe_string(password);// NOLINT(bugprone-use-after-move): wipes what the move left
 }
 
 sasl_ntlm::sasl_ntlm(std::string username,
   std::string password,
   sasl_ntlm_options options,
   const std::array<unsigned char, challenge_size> &client_challenge)
-  : sasl_ntlm(std::move(username), password, std::move(options))
+  : sasl_ntlm(std::move(username), std::move(password), std::move(options))
 {
-	wipe_string(password);
+	wipe_string(password);// NOLINT(bugprone-use-after-move): wipes what the move left
 	impl_->fixed_client_challenge_ = client_challenge;
 }
 

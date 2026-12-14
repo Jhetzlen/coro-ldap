@@ -3,6 +3,7 @@
 #include "../format_util.hpp"
 #include "../net/channel_binding.hpp"
 #include "../net/transport_layers.hpp"
+#include "../wipe_util.hpp"
 #include "core.hpp"
 #include "sasl_offload.hpp"
 
@@ -219,8 +220,8 @@ namespace {
 auto connection::simple_bind(dn name, std::string password) -> capy::task<result<connection>>
 {
 	const core_ref self(core_);
-	return returning_handle(
-	  self, detail::on_strand(self, simple_bind_impl(self, std::move(name), detail::secret_string{ password })));
+	return returning_handle(self,
+	  detail::on_strand(self, simple_bind_impl(self, std::move(name), detail::secret_string{ std::move(password) })));
 }
 
 auto connection::sasl_bind(sasl_mechanism &mechanism, dn name) -> capy::task<result<connection>>

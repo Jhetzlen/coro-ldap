@@ -3035,11 +3035,11 @@ lose the connection along with the error.
   their caller keeps alive and are always awaited immediately: they
   borrow the string too (`next_response`, with its `pending_op &`,
   borrows its context; `simple_bind_exchange` borrows the password that
-  `simple_bind_impl` owns). A password parameter is handed on by copy and
-  then wiped, never moved (`detail::secret_string` copies and wipes its
-  source and wipes itself when destroyed), so no unwiped copy is left: a
-  move leaves a short (SSO) password's bytes after the first in the
-  moved-from string.
+  `simple_bind_impl` owns). A password parameter is moved, and the
+  moved-from source wiped (`wipe_string` zeroes the whole buffer up to
+  `capacity()`, so a short (SSO) password's bytes left behind by the move
+  are cleared too); `detail::secret_string` moves from and wipes its
+  source and wipes itself when destroyed, so no unwiped copy is left.
 
 **`std::pmr` (implemented, step 4b).**
 - Rule: an object decoded into a caller-supplied arena must not outlive it.
