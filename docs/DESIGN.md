@@ -3404,7 +3404,8 @@ and read through `detail::lease_access`.
   attempt, `on_retry(server, error, delay)` when a server enters backoff,
   `on_disconnect(server, reason)` when a connection leaves the pool,
   `on_probe(server, outcome)`, `on_acquire_wait(waited)` once per acquire
-  that had to wait. None after `close()`. No logging dependency.
+  that had to wait, `on_referral(server, attempt)` for each referral URI a chase
+  follows. None after `close()`. No logging dependency.
 - Setup helpers: `simple_bind_setup(dn, password)` and
   `sasl_bind_setup(factory, dn)`, the factory making a fresh mechanism per
   connection (a null one fails with `invalid_argument`, so the server is
