@@ -182,6 +182,7 @@ namespace detail {
 		auto operator=(const server_health &) -> server_health & = delete;
 		server_health(server_health &&) = delete;
 		auto operator=(server_health &&) -> server_health & = delete;
+		~server_health() = default;
 
 		const backoff_options *backoff;
 		std::vector<server_state> servers{};
@@ -373,6 +374,7 @@ namespace detail {
 		auto operator=(const connection_pool &) -> connection_pool & = delete;
 		connection_pool(connection_pool &&) = delete;
 		auto operator=(connection_pool &&) -> connection_pool & = delete;
+		~connection_pool() = default;
 
 		corosio::io_context *ioc;
 		const client_options *options;
@@ -708,6 +710,7 @@ namespace detail {
 		auto operator=(const client_state &) -> client_state & = delete;
 		client_state(client_state &&) = delete;
 		auto operator=(client_state &&) -> client_state & = delete;
+		~client_state() = default;
 
 		corosio::io_context *ioc;
 		// Everything below is used on it.

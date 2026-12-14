@@ -100,7 +100,8 @@ TEST_CASE("change_password: on a connection copy gone before the task runs", "[n
 		ldap::connection tmp = m.conn;
 		return ldap::change_password(tmp, jdoe, std::string(old_pw), std::string(new_pw));
 	}();
-	CHECK(m.run(std::move(t)).has_value());
+	auto changed = m.run(std::move(t));
+	CHECK(changed.has_value());
 	m.check_server();
 	REQUIRE(m.log.received.size() == 1);
 	CHECK(m.log.received[0] == password_modify_request(1, change_value));

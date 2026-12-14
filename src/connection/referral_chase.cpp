@@ -129,7 +129,8 @@ namespace {
 
 	// On the connection's strand: the search_stream ends there, before the
 	// result is delivered.
-	auto run_search(connection &c, search_params p, std::pmr::memory_resource *mr) -> capy::task<result<search_run>>
+	auto run_search(const connection &c, search_params p, std::pmr::memory_resource *mr)
+	  -> capy::task<result<search_run>>
 	{
 		const detail::core_ref self(connection::core::of(c));
 		return detail::on_strand(self, run_search_here(c, std::move(p), mr));
