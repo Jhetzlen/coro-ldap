@@ -245,6 +245,16 @@ TEST_CASE("chase_search: continuation references are followed", "[net][referral]
 	CHECK(c[0].filter == (ldap::filters::attr("uid") == "other"));
 }
 
+TEST_CASE("chase_search: an empty connection is not_connected", "[net][referral]")
+{
+	world w;
+	ldap::connection none;
+	auto r = w.run(ldap::chase_search(none, search(), w.connector()));
+	REQUIRE_FALSE(r.has_value());
+	CHECK(r.error().code == ldap::client_errc::not_connected);
+	CHECK(w.asked.empty());
+}
+
 TEST_CASE("chase_search: nothing is left on the caller's resource once it returns", "[net][referral]")
 {
 	world w;

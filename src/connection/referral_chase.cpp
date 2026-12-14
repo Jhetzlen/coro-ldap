@@ -132,7 +132,8 @@ namespace {
 	// result is delivered.
 	auto run_search(connection &c, search_params p, std::pmr::memory_resource *mr) -> capy::task<result<search_run>>
 	{
-		return detail::on_strand(c.executor(), run_search_here(c, std::move(p), mr));
+		const detail::core_ref self(connection::core::of(c));
+		return detail::on_strand(self, run_search_here(c, std::move(p), mr));
 	}
 
 	struct search_op
