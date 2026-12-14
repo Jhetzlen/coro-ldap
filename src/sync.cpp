@@ -51,7 +51,7 @@ namespace detail {
 	io_thread::io_thread(const char *facade) : facade_(facade)
 	{
 		guard_.emplace(ioc_.get_executor());
-		thread_ = std::thread([this] { ioc_.run(); });
+		thread_ = std::jthread([this] { ioc_.run(); });
 		id_ = thread_.get_id();
 	}
 

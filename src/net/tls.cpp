@@ -64,12 +64,17 @@ namespace {
 	{
 		void operator()(X509_STORE_CTX *p) const noexcept { X509_STORE_CTX_free(p); }
 	};
+	struct general_names_deleter
+	{
+		void operator()(GENERAL_NAMES *p) const noexcept { GENERAL_NAMES_free(p); }
+	};
 	using bio_ptr = std::unique_ptr<BIO, bio_deleter>;
 	using x509_ptr = std::unique_ptr<X509, x509_deleter>;
 	using evp_pkey_ptr = std::unique_ptr<EVP_PKEY, evp_pkey_deleter>;
 	using asn1_octet_string_ptr = std::unique_ptr<ASN1_OCTET_STRING, asn1_octet_string_deleter>;
 	using x509_store_ptr = std::unique_ptr<X509_STORE, x509_store_deleter>;
 	using x509_store_ctx_ptr = std::unique_ptr<X509_STORE_CTX, x509_store_ctx_deleter>;
+	using general_names_ptr = std::unique_ptr<GENERAL_NAMES, general_names_deleter>;
 
 	// Read-only memory BIO over `pem`; null above INT_MAX bytes.
 	auto pem_bio(std::string_view pem) -> bio_ptr
@@ -294,16 +299,17 @@ namespace {
 	// Whether `cert` has a subjectAltName DNS name.
 	auto has_dns_alt_name(const X509 *cert) -> bool
 	{
-		auto *names = static_cast<GENERAL_NAMES *>(X509_get_ext_d2i(cert, NID_subject_alt_name, nullptr, nullptr));
-		if (names == nullptr) {
+		const general_names_ptr names{ static_cast<GENERAL_NAMES *>(
+		  X509_get_ext_d2i(cert, NID_subject_alt_name, nullptr, nullptr)) };
+		if (!names) {
 			return false;
 		}
-		bool found = false;
-		for (int i = 0; i < sk_GENERAL_NAME_num(names) && !found; ++i) {
-			found = sk_GENERAL_NAME_value(names, i)->type == GEN_DNS;
+		for (int i = 0; i < sk_GENERAL_NAME_num(names.get()); ++i) {
+			if (sk_GENERAL_NAME_value(names.get(), i)->type == GEN_DNS) {
+				return true;
+			}
 		}
-		GENERAL_NAMES_free(names);
-		return found;
+		return false;
 	}
 
 	// The verify callback of certificate_verification::full: records why
