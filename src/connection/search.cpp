@@ -99,6 +99,9 @@ namespace {
 		while (true) {
 			auto m = co_await conn->next_response(s.op, s.deadline, s.context);
 			if (!m) {
+				if (s.orphaned) {
+					co_return fail(capy::error::canceled, s.context + " (search_stream destroyed)");
+				}
 				s.finished = true;
 				s.error_ = m.error();
 				co_return std::unexpected(std::move(m.error()));
