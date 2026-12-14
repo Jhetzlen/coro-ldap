@@ -8,6 +8,7 @@
 
 #include <boost/capy/task.hpp>
 
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -32,12 +33,6 @@ class transaction
 
 	// Not started: every operation fails with client_errc::not_connected.
 	transaction() noexcept = default;
-	transaction(transaction &&other) noexcept;
-	auto operator=(transaction &&other) noexcept -> transaction &;
-	transaction(const transaction &) = delete;
-	auto operator=(const transaction &) -> transaction & = delete;
-	// Still open on the server: queues an abort without waiting.
-	~transaction();
 
 	// Empty if not started.
 	[[nodiscard]] auto identifier() const noexcept -> std::string_view;
@@ -57,12 +52,17 @@ class transaction
 	auto abort() -> boost::capy::task<result<void>>;
 
 	struct state;// defined in src/connection/transaction.cpp
+	// Still open on the server: queues an abort without waiting.
+	struct state_deleter
+	{
+		void operator()(state *s) const noexcept;
+	};
 
   private:
 	friend class connection;
 	explicit transaction(state *s) noexcept : state_(s) {}
 
-	state *state_ = nullptr;// owned; allocated from the connection's resource
+	std::unique_ptr<state, state_deleter> state_;// allocated from the connection's resource
 };
 
 }// namespace jhetz::ldap

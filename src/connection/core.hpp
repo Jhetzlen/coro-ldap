@@ -367,8 +367,11 @@ class connection::core
 	// search_stream / transaction constructors are private.
 	static auto make_stream(search_stream::state *s) noexcept -> ldap::search_stream;
 	// A stream's state (null for a default-constructed or moved-from one).
-	static auto stream_state(ldap::search_stream &s) noexcept -> search_stream::state * { return s.state_; }
-	static auto stream_state(const ldap::search_stream &s) noexcept -> const search_stream::state * { return s.state_; }
+	static auto stream_state(ldap::search_stream &s) noexcept -> search_stream::state * { return s.state_.get(); }
+	static auto stream_state(const ldap::search_stream &s) noexcept -> const search_stream::state *
+	{
+		return s.state_.get();
+	}
 	static auto make_transaction(transaction::state *s) noexcept -> ldap::transaction { return ldap::transaction(s); }
 
 	// ---------------------------------------------------------------- binds

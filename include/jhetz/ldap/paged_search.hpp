@@ -13,6 +13,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <memory_resource>
 #include <optional>
 
@@ -29,11 +30,6 @@ class paged_search
 {
   public:
 	paged_search() noexcept = default;
-	paged_search(paged_search &&other) noexcept;
-	auto operator=(paged_search &&other) noexcept -> paged_search &;
-	paged_search(const paged_search &) = delete;
-	auto operator=(const paged_search &) -> paged_search & = delete;
-	~paged_search();
 
 	// The next entry, nullopt after the last page, or an error; drops entry
 	// controls and IntermediateResponses.
@@ -50,13 +46,17 @@ class paged_search
 	[[nodiscard]] auto controls() const noexcept -> const std::pmr::vector<control> &;
 
 	struct state;// defined in src/connection/paged_search.cpp
+	struct state_deleter
+	{
+		void operator()(state *s) const noexcept;
+	};
 
   private:
 	friend struct detail::paged_access;
 
 	explicit paged_search(state *s) noexcept : state_(s) {}
 
-	state *state_ = nullptr;
+	std::unique_ptr<state, state_deleter> state_;
 };
 
 inline constexpr std::size_t search_paged_default_max_pages = 10000;

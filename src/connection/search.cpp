@@ -368,18 +368,7 @@ namespace detail {
 
 // ---------------------------------------------------------------- search_stream
 
-search_stream::search_stream(search_stream &&other) noexcept : state_(std::exchange(other.state_, nullptr)) {}
-
-auto search_stream::operator=(search_stream &&other) noexcept -> search_stream &
-{
-	if (this != &other) {
-		delete_state(state_);
-		state_ = std::exchange(other.state_, nullptr);
-	}
-	return *this;
-}
-
-search_stream::~search_stream() { delete_state(state_); }
+void search_stream::state_deleter::operator()(state *s) const noexcept { delete_state(s); }
 
 auto search_stream::done() const noexcept -> bool { return state_ == nullptr || state_->finished; }
 
@@ -397,12 +386,12 @@ auto search_stream::controls() const noexcept -> const std::pmr::vector<control>
 
 auto search_stream::next() -> capy::task<result<std::optional<entry>>>
 {
-	return detail::on_strand(state_ == nullptr ? core_ref() : state_->conn, next_of<entry>(stream_ref(state_)));
+	return detail::on_strand(state_ == nullptr ? core_ref() : state_->conn, next_of<entry>(stream_ref(state_.get())));
 }
 
 auto search_stream::next_item() -> capy::task<result<std::optional<item>>>
 {
-	return detail::on_strand(state_ == nullptr ? core_ref() : state_->conn, next_of<item>(stream_ref(state_)));
+	return detail::on_strand(state_ == nullptr ? core_ref() : state_->conn, next_of<item>(stream_ref(state_.get())));
 }
 
 auto search_stream::reference_urls(std::pmr::memory_resource *mr) const -> std::pmr::vector<url>

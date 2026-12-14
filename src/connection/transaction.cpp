@@ -371,17 +371,7 @@ auto transaction::begin(connection &conn, extended_controls controls) -> capy::t
 	return detail::on_strand(self, begin_impl(self, std::move(controls)));
 }
 
-transaction::transaction(transaction &&other) noexcept : state_(std::exchange(other.state_, nullptr)) {}
-
-auto transaction::operator=(transaction &&other) noexcept -> transaction &
-{
-	if (this != &other) {
-		delete_transaction(std::exchange(state_, std::exchange(other.state_, nullptr)));
-	}
-	return *this;
-}
-
-transaction::~transaction() { delete_transaction(state_); }
+void transaction::state_deleter::operator()(state *s) const noexcept { delete_transaction(s); }
 
 auto transaction::identifier() const noexcept -> std::string_view
 {
@@ -392,22 +382,22 @@ auto transaction::is_open() const noexcept -> bool { return state_ != nullptr &&
 
 auto transaction::add(add_params request) -> capy::task<result<update_result>>
 {
-	return update(state_, std::move(request));
+	return update(state_.get(), std::move(request));
 }
 
 auto transaction::modify(modify_params request) -> capy::task<result<update_result>>
 {
-	return update(state_, std::move(request));
+	return update(state_.get(), std::move(request));
 }
 
 auto transaction::del(del_params request) -> capy::task<result<update_result>>
 {
-	return update(state_, std::move(request));
+	return update(state_.get(), std::move(request));
 }
 
 auto transaction::modify_dn(modify_dn_params request) -> capy::task<result<update_result>>
 {
-	return update(state_, std::move(request));
+	return update(state_.get(), std::move(request));
 }
 
 namespace {
@@ -473,12 +463,12 @@ namespace {
 
 auto transaction::commit() -> capy::task<result<commit_result>>
 {
-	return detail::on_strand(conn_of(state_), commit_impl(state_ref(state_)));
+	return detail::on_strand(conn_of(state_.get()), commit_impl(state_ref(state_.get())));
 }
 
 auto transaction::abort() -> capy::task<result<void>>
 {
-	return detail::on_strand(conn_of(state_), abort_impl(state_ref(state_)));
+	return detail::on_strand(conn_of(state_.get()), abort_impl(state_ref(state_.get())));
 }
 
 }// namespace jhetz::ldap
