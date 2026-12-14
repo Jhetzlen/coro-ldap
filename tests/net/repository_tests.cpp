@@ -1147,6 +1147,44 @@ TEST_CASE("repository: a paged record_stream destroyed after next() ends that ne
 	CHECK(m.conn.is_open());
 }
 
+TEST_CASE("repository: next() on an empty record_stream is not_connected", "[net][repository][stream]")
+{
+	mock_ldap m;
+	m.serve({ answer({ done_msg(1) }), answer({ paged_done(2, "") }) });
+	ldap::repository s(m.conn, people_base, ldap::named_by<&person::uid>);
+
+	ldap::record_stream<person, ldap::search_stream> empty;
+	auto r = m.run(empty.next());
+	REQUIRE_FALSE(r.has_value());
+	CHECK(r.error().code == ldap::client_errc::not_connected);
+
+	ldap::record_stream<person, ldap::paged_search> empty_pages;
+	auto p = m.run(empty_pages.next());
+	REQUIRE_FALSE(p.has_value());
+	CHECK(p.error().code == ldap::client_errc::not_connected);
+
+	auto stream = m.run(s.search_stream());
+	REQUIRE(stream.has_value());
+	auto moved = std::move(*stream);
+	auto from_moved = m.run(stream->next());// NOLINT(bugprone-use-after-move): checks the moved-from state
+	REQUIRE_FALSE(from_moved.has_value());
+	CHECK(from_moved.error().code == ldap::client_errc::not_connected);
+	auto all = m.run(drain_records(moved));
+	REQUIRE(all.has_value());
+	CHECK(all->empty());
+
+	auto pages = m.run(s.search_paged_stream(ldap::filters::field<&person::uid>().present(), 1));
+	REQUIRE(pages.has_value());
+	auto moved_pages = std::move(*pages);
+	auto from_moved_pages = m.run(pages->next());// NOLINT(bugprone-use-after-move): checks the moved-from state
+	REQUIRE_FALSE(from_moved_pages.has_value());
+	CHECK(from_moved_pages.error().code == ldap::client_errc::not_connected);
+	auto all_pages = m.run(drain_records(moved_pages));
+	REQUIRE(all_pages.has_value());
+	CHECK(all_pages->empty());
+	m.check_server();
+}
+
 TEST_CASE("repository: search_paged collects the entries of every page", "[net][repository][paged]")
 {
 	mock_ldap m;

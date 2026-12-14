@@ -39,15 +39,9 @@ struct secret_string
 {
 	std::string text;
 
-	explicit secret_string(std::string &&from) noexcept : text(std::move(from))
-	{
-		wipe_string(from);// NOLINT(bugprone-use-after-move): wipes what the move left
-	}
+	explicit secret_string(std::string &&from) noexcept : text(std::move(from)) { wipe_string(from); }
 	secret_string(const secret_string &) = default;
-	secret_string(secret_string &&other) noexcept : text(std::move(other.text))
-	{
-		wipe_string(other.text);// NOLINT(bugprone-use-after-move): wipes what the move left
-	}
+	secret_string(secret_string &&other) noexcept : text(std::move(other.text)) { wipe_string(other.text); }
 	auto operator=(const secret_string &) -> secret_string & = delete;
 	auto operator=(secret_string &&) -> secret_string & = delete;
 	~secret_string() { wipe_string(text); }

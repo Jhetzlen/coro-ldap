@@ -1573,7 +1573,7 @@ itself needs only ICU.
   runs (destroying it fails the task with `not_connected`). The free
   `chase_search`, `chase_compare` and `ad::change_password` /
   `reset_password` take a `connection` (a lease's too, copied),
-  `make_same_policy_connector` a `connection &`. `servers` (checked with
+  `make_same_policy_connector` a `const connection &`. `servers` (checked with
   `url::check_server()` when the client is built: an empty list or a
   refused entry fails every `acquire()` with `invalid_url`), then the text
   URLs of `server_urls` (`{.server_urls = {"ldaps://ldap1.example.org",

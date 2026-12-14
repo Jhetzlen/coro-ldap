@@ -3260,7 +3260,7 @@ and read through `detail::lease_access`.
   compile; it was removed (it was not useful), and what took one (the
   free `chase_search`, `chase_compare`, `make_same_policy_connector`,
   `ad::change_password` / `reset_password`) now take a `connection` (a
-  lease's, copied), `make_same_policy_connector` a `connection &`.
+  lease's, copied), `make_same_policy_connector` a `const connection &`.
   Copying the leased `connection` makes a handle the pool does not
   track: the pool's bookkeeping counts leases, not handles, and it ends
   a connection leaving the pool with an explicit `close()` or
