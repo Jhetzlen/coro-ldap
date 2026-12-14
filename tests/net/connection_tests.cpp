@@ -761,6 +761,47 @@ TEST_CASE("connection: a stream destroyed during next() ends that next()", "[net
 	CHECK(m.conn.is_open());
 }
 
+TEST_CASE("connection: a stream destroyed while next() passes queued entries ends that next()", "[net][connection]")
+{
+	constexpr int entries = 20;// more than next_response takes without a post
+	step search;
+	for (int i = 0; i < entries; ++i) {
+		search.replies.push_back(
+		  bytes_of(entry_msg(1, "uid=" + std::to_string(i) + ",ou=people,dc=example,dc=org", "A")));
+	}
+	mock_ldap m;
+	m.serve({ std::move(search), step{} });
+	auto s = std::make_optional(m.run(m.conn.search_stream(people_search())));
+	REQUIRE(s->has_value());
+	while (m.ioc.poll() != 0) {}// every entry is queued
+	int taken = 0;
+	outcome<ldap::result<std::optional<ldap::entry>>> pending;
+	while (taken < entries) {
+		outcome<ldap::result<std::optional<ldap::entry>>> got;
+		bool suspended = false;
+		run_on(m.ioc, m.conn.executor(), [&] {
+			spawn_on(m.conn.executor(), (*s)->next(), got);
+			if (!got.done()) {
+				suspended = true;
+				s.reset();
+			}
+		});
+		if (suspended) {
+			pending = got;
+			break;
+		}
+		REQUIRE(got.get().has_value());
+		REQUIRE(got.get()->has_value());
+		++taken;
+	}
+	REQUIRE(taken < entries - 1);// suspended with entries still queued
+	drive_until(m.ioc, [&pending] { return pending.done(); });
+	REQUIRE_FALSE(pending.get().has_value());
+	CHECK(pending.get().error().code == capy::cond::canceled);
+	CHECK(m.conn.outstanding_count() == 0);
+	CHECK(m.conn.is_open());
+}
+
 TEST_CASE("connection: a stream destroyed before its next() runs ends that next()", "[net][connection]")
 {
 	mock_ldap m;

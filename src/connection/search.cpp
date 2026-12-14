@@ -129,10 +129,10 @@ namespace {
 		const core_ref conn = s.conn;
 		while (true) {
 			auto m = co_await conn->next_response(s.op, s.deadline, s.context);
+			if (s.destroyed) {
+				co_return fail(capy::error::canceled, s.context + " (search_stream destroyed)");
+			}
 			if (!m) {
-				if (s.destroyed) {
-					co_return fail(capy::error::canceled, s.context + " (search_stream destroyed)");
-				}
 				s.finished = true;
 				s.error_ = m.error();
 				co_return std::unexpected(std::move(m.error()));
