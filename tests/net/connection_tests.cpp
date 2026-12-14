@@ -1,6 +1,7 @@
 // ldap::connection against a scripted in-process LDAP server
 // (mock_ldap.hpp), and once over loopback TCP.
 #include "../../src/connection/connection_access.hpp"
+#include "../../src/connection/core.hpp"
 #include "../../src/test_access.hpp"
 #include "../unit/counting_resource.hpp"
 #include "../unit/value_semantics.hpp"
@@ -738,6 +739,112 @@ TEST_CASE("connection: a stream destroyed early abandons its search", "[net][con
 	REQUIRE(m.log.received.size() == 3);
 	CHECK(m.log.received[1] == ldap::message{ 2, ldap::abandon_request{ 1 } });
 	CHECK(m.log.received[2] == bind_request_msg(3));
+}
+
+TEST_CASE("connection: a stream destroyed during next() ends that next()", "[net][connection]")
+{
+	mock_ldap m;
+	m.serve({ step{}, step{} });// reads the search and the abandon, answers nothing
+	auto s = std::make_optional(m.run(m.conn.search_stream(people_search())));
+	REQUIRE(s->has_value());
+	outcome<ldap::result<std::optional<ldap::entry>>> first;
+	spawn(m.ioc, (*s)->next(), first);
+	drive_until(m.ioc, [&m] { return !m.log.received.empty(); });
+	while (m.ioc.poll() != 0) {}// next() waits for a response
+	CHECK_FALSE(first.done());
+	run_on(m.ioc, m.conn.executor(), [&s] { s.reset(); });
+	drive_until(m.ioc, [&first] { return first.done(); });
+	REQUIRE_FALSE(first.get().has_value());
+	CHECK(first.get().error().code == capy::cond::canceled);
+	CHECK(m.conn.outstanding_count() == 0);
+	drive_until(m.ioc, [&m] { return m.log.received.size() == 2; });
+	CHECK(m.log.received[1] == ldap::message{ 2, ldap::abandon_request{ 1 } });
+	CHECK(m.conn.is_open());
+}
+
+TEST_CASE("connection: a stream destroyed while next() passes queued entries ends that next()", "[net][connection]")
+{
+	constexpr int max_taken = static_cast<int>(ldap::detail::max_responses_without_suspending);
+	constexpr int entries = max_taken + 4;
+	step search;
+	for (int i = 0; i < entries; ++i) {
+		search.replies.push_back(
+		  bytes_of(entry_msg(1, "uid=" + std::to_string(i) + ",ou=people,dc=example,dc=org", "A")));
+	}
+	mock_ldap m;
+	// The bind is answered after every entry: its response means they are all queued.
+	m.serve({ std::move(search), answer({ bind_resp(2) }), step{} });
+	auto s = std::make_optional(m.run(m.conn.search_stream(people_search())));
+	REQUIRE(s->has_value());
+	REQUIRE(m.run(m.conn.simple_bind(ldap::dn{ "cn=admin,dc=example,dc=org" }, "secret")).has_value());
+	int taken = 0;
+	outcome<ldap::result<std::optional<ldap::entry>>> pending;
+	while (taken < entries) {
+		outcome<ldap::result<std::optional<ldap::entry>>> got;
+		bool suspended = false;
+		run_on(m.ioc, m.conn.executor(), [&] {
+			spawn_on(m.conn.executor(), (*s)->next(), got);
+			if (!got.done()) {
+				suspended = true;
+				s.reset();
+			}
+		});
+		if (suspended) {
+			pending = got;
+			break;
+		}
+		REQUIRE(got.get().has_value());
+		REQUIRE(got.get()->has_value());
+		++taken;
+	}
+	REQUIRE(taken == max_taken - 1);// the hop after max responses
+	drive_until(m.ioc, [&pending] { return pending.done(); });
+	REQUIRE_FALSE(pending.get().has_value());
+	CHECK(pending.get().error().code == capy::cond::canceled);
+	CHECK(m.conn.outstanding_count() == 0);
+	CHECK(m.conn.is_open());
+}
+
+TEST_CASE("connection: a stream destroyed before its next() runs ends that next()", "[net][connection]")
+{
+	mock_ldap m;
+	m.serve({ step{}, step{} });// reads the search and the abandon, answers nothing
+	auto s = std::make_optional(m.run(m.conn.search_stream(people_search())));
+	REQUIRE(s->has_value());
+	auto next = (*s)->next();
+	run_on(m.ioc, m.conn.executor(), [&s] { s.reset(); });
+	auto r = m.run(std::move(next));
+	REQUIRE_FALSE(r.has_value());
+	CHECK(r.error().code == capy::cond::canceled);
+	CHECK(m.conn.outstanding_count() == 0);
+	drive_until(m.ioc, [&m] { return m.log.received.size() == 2; });
+	CHECK(m.log.received[1] == ldap::message{ 2, ldap::abandon_request{ 1 } });
+	CHECK(m.conn.is_open());
+}
+
+TEST_CASE("connection: a next() task never awaited does not keep or outlive its stream", "[net][connection]")
+{
+	mock_ldap m;
+	m.serve({ step{}, step{} });// reads the search and the abandon, answers nothing
+	auto s = std::make_optional(m.run(m.conn.search_stream(people_search())));
+	REQUIRE(s->has_value());
+	SECTION("the task destroyed first")
+	{
+		{
+			auto next = (*s)->next_item();
+		}
+		run_on(m.ioc, m.conn.executor(), [&s] { s.reset(); });
+	}
+	SECTION("the stream destroyed first")
+	{
+		auto next = std::make_optional((*s)->next());
+		run_on(m.ioc, m.conn.executor(), [&s] { s.reset(); });
+		next.reset();
+	}
+	CHECK(m.conn.outstanding_count() == 0);
+	drive_until(m.ioc, [&m] { return m.log.received.size() == 2; });
+	CHECK(m.log.received[1] == ldap::message{ 2, ldap::abandon_request{ 1 } });
+	CHECK(m.conn.is_open());
 }
 
 TEST_CASE("connection: off the strand, a stream's destructor and close() take effect when the io_context runs",

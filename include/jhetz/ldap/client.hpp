@@ -71,7 +71,7 @@ enum class disconnect_reason {
 };
 
 // Metrics and logging hooks, no-ops by default, called synchronously on the
-// client's executor; they must not throw. None runs after close() returned.
+// client's executor. None runs after close() returned.
 class client_observer
 {
   public:
@@ -83,33 +83,33 @@ class client_observer
 	virtual ~client_observer() = default;
 
 	// A connection attempt to `server` ended (connect, StartTLS, setup).
-	virtual void on_connect(const url &server, const result<void> &outcome)
+	virtual void on_connect(const url &server, const result<void> &outcome) noexcept
 	{
 		(void)server;
 		(void)outcome;
 	}
-	virtual void on_disconnect(const url &server, disconnect_reason reason)
+	virtual void on_disconnect(const url &server, disconnect_reason reason) noexcept
 	{
 		(void)server;
 		(void)reason;
 	}
 	// `server` failed and backs off for `delay`.
-	virtual void on_retry(const url &server, const error &failure, std::chrono::milliseconds delay)
+	virtual void on_retry(const url &server, const error &failure, std::chrono::milliseconds delay) noexcept
 	{
 		(void)server;
 		(void)failure;
 		(void)delay;
 	}
 	// The idle check of a connection to `server` ended.
-	virtual void on_probe(const url &server, const result<void> &outcome)
+	virtual void on_probe(const url &server, const result<void> &outcome) noexcept
 	{
 		(void)server;
 		(void)outcome;
 	}
 	// An acquire() waited `waited` in all.
-	virtual void on_acquire_wait(std::chrono::milliseconds waited) { (void)waited; }
+	virtual void on_acquire_wait(std::chrono::milliseconds waited) noexcept { (void)waited; }
 	// A chase decided the fate of one referral or reference URI.
-	virtual void on_referral(const url &server, const referral_attempt &attempt)
+	virtual void on_referral(const url &server, const referral_attempt &attempt) noexcept
 	{
 		(void)server;
 		(void)attempt;

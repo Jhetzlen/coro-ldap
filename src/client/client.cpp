@@ -177,6 +177,10 @@ namespace detail {
 	struct server_health
 	{
 		explicit server_health(const backoff_options &b) : backoff(&b), rng(std::random_device{}()) {}
+		server_health(const server_health &) = delete;
+		auto operator=(const server_health &) -> server_health & = delete;
+		server_health(server_health &&) = delete;
+		auto operator=(server_health &&) -> server_health & = delete;
 
 		const backoff_options *backoff;
 		std::vector<server_state> servers{};
@@ -364,6 +368,10 @@ namespace detail {
 		connection_pool(corosio::io_context &io, const client_options &o, const server_health &h) noexcept
 		  : ioc(&io), options(&o), health(&h)
 		{}
+		connection_pool(const connection_pool &) = delete;
+		auto operator=(const connection_pool &) -> connection_pool & = delete;
+		connection_pool(connection_pool &&) = delete;
+		auto operator=(connection_pool &&) -> connection_pool & = delete;
 
 		corosio::io_context *ioc;
 		const client_options *options;
@@ -500,16 +508,19 @@ namespace detail {
 		// connections.
 		void prune(clock::time_point now) noexcept
 		{
-			const auto all = conns;// remove() changes `conns`
-			for (const auto &c : all) {
+			for (std::size_t i = 0; i < conns.size();) {
+				const auto c = conns[i];// remove() erases it from `conns`
 				if (!c->retired) {
 					if (const auto why = retire_reason(*c, now); why) {
 						retire(c, *why);
-						continue;
 					}
-				}
-				if (c->retired && c->leases == 0) {
+				} else if (c->leases == 0) {
 					remove(c, *c->retired);
+				}
+				if (i < conns.size() && conns[i] == c) {
+					++i;
+				} else {// a hook may have erased an earlier one too
+					i = 0;
 				}
 			}
 		}
@@ -691,6 +702,11 @@ namespace detail {
 				}
 			}
 		}
+
+		client_state(const client_state &) = delete;
+		auto operator=(const client_state &) -> client_state & = delete;
+		client_state(client_state &&) = delete;
+		auto operator=(client_state &&) -> client_state & = delete;
 
 		corosio::io_context *ioc;
 		// Everything below is used on it.

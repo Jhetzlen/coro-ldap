@@ -671,7 +671,7 @@ struct first_retry final : ldap::client_observer
 	std::promise<void> seen{};
 	std::atomic<bool> once{ false };
 
-	void on_retry(const ldap::url &server, const ldap::error &failure, milliseconds delay) override
+	void on_retry(const ldap::url &server, const ldap::error &failure, milliseconds delay) noexcept override
 	{
 		(void)server;
 		(void)failure;

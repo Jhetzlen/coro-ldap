@@ -8,6 +8,8 @@
 
 #include <boost/capy/task.hpp>
 
+#include <atomic>
+#include <cstddef>
 #include <cstdint>
 
 #include <memory>
@@ -34,6 +36,11 @@ struct search_stream::state
 	std::string context;// "search <base>"
 	std::optional<detail::clock::time_point> deadline{};
 	bool in_next = false;
+	// The search_stream and every next() task made from it (stream_ref):
+	// the last one to go frees the state.
+	std::atomic<std::size_t> refs = 1;
+	// The search_stream was destroyed: next() fails with canceled.
+	bool destroyed = false;
 	bool finished = false;
 	std::optional<error> error_{};
 	string_list references{};

@@ -159,6 +159,10 @@ namespace detail {
 		std::optional<std::pmr::deque<message>> rest_{};
 	};
 
+	// Queued responses next_response returns in a row before it goes
+	// through a post.
+	inline constexpr std::uint32_t max_responses_without_suspending = 16;
+
 	// One outstanding request, registered by message id while it waits for
 	// responses.
 	struct pending_op

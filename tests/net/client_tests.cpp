@@ -94,25 +94,25 @@ struct recorder final : ldap::client_observer
 	std::vector<milliseconds> waits{};
 	std::vector<std::error_code> retry_failures{};// on_retry's `failure`
 
-	void on_connect(const ldap::url &server, const ldap::result<void> &outcome) override
+	void on_connect(const ldap::url &server, const ldap::result<void> &outcome) noexcept override
 	{
 		events.push_back("connect " + text(server) + (outcome ? " ok" : " failed"));
 	}
-	void on_disconnect(const ldap::url &server, ldap::disconnect_reason reason) override
+	void on_disconnect(const ldap::url &server, ldap::disconnect_reason reason) noexcept override
 	{
 		events.push_back("disconnect " + text(server) + " " + std::string(reason_name(reason)));
 	}
-	void on_retry(const ldap::url &server, const ldap::error &failure, milliseconds delay) override
+	void on_retry(const ldap::url &server, const ldap::error &failure, milliseconds delay) noexcept override
 	{
 		retry_failures.push_back(failure.code);
 		events.push_back("retry " + text(server) + " " + std::to_string(delay.count()) + "ms");
 	}
-	void on_probe(const ldap::url &server, const ldap::result<void> &outcome) override
+	void on_probe(const ldap::url &server, const ldap::result<void> &outcome) noexcept override
 	{
 		events.push_back("probe " + text(server) + (outcome ? " ok" : " failed"));
 	}
-	void on_acquire_wait(milliseconds waited) override { waits.push_back(waited); }
-	void on_referral(const ldap::url &server, const ldap::referral_attempt &attempt) override
+	void on_acquire_wait(milliseconds waited) noexcept override { waits.push_back(waited); }
+	void on_referral(const ldap::url &server, const ldap::referral_attempt &attempt) noexcept override
 	{
 		events.push_back(
 		  "referral " + text(server) + " " + attempt.uri + " " + std::string(outcome_name(attempt.outcome)));
@@ -1652,15 +1652,15 @@ struct closing_recorder final : ldap::client_observer
 	std::optional<ldap::client> *pool = nullptr;
 	std::size_t calls = 0;
 
-	void on_connect(const ldap::url &, const ldap::result<void> &) override
+	void on_connect(const ldap::url &, const ldap::result<void> &) noexcept override
 	{
 		++calls;
 		(*pool)->close();
 	}
-	void on_disconnect(const ldap::url &, ldap::disconnect_reason) override { ++calls; }
-	void on_retry(const ldap::url &, const ldap::error &, milliseconds) override { ++calls; }
-	void on_probe(const ldap::url &, const ldap::result<void> &) override { ++calls; }
-	void on_acquire_wait(milliseconds) override { ++calls; }
+	void on_disconnect(const ldap::url &, ldap::disconnect_reason) noexcept override { ++calls; }
+	void on_retry(const ldap::url &, const ldap::error &, milliseconds) noexcept override { ++calls; }
+	void on_probe(const ldap::url &, const ldap::result<void> &) noexcept override { ++calls; }
+	void on_acquire_wait(milliseconds) noexcept override { ++calls; }
 };
 
 }// namespace
@@ -2866,7 +2866,7 @@ TEST_CASE("client: an observer overriding only on_connect", "[net][client][obser
 	struct connects_only final : ldap::client_observer
 	{
 		std::vector<std::string> events{};
-		void on_connect(const ldap::url &server, const ldap::result<void> &outcome) override
+		void on_connect(const ldap::url &server, const ldap::result<void> &outcome) noexcept override
 		{
 			events.push_back("connect " + text(server) + (outcome ? " ok" : " failed"));
 		}

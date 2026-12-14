@@ -130,7 +130,7 @@ struct world
 		spawn(ioc, serve_script(s.server_end(), std::move(script), s.log), s.done);
 	}
 
-	auto lookup(std::string host, std::size_t depth) -> capy::task<ldap::result<ldap::connection *>>
+	auto lookup(std::string host, std::size_t depth) -> capy::task<ldap::result<ldap::connection>>
 	{
 		asked.emplace_back(host, depth);
 		if (on_ask) {
@@ -145,9 +145,9 @@ struct world
 		}
 		const auto it = servers.find(host);
 		if (it == servers.end() || std::ranges::find(refused, host) != refused.end()) {
-			co_return nullptr;
+			co_return ldap::connection{};
 		}
-		co_return &it->second->conn;
+		co_return it->second->conn;
 	}
 
 	auto connector() -> ldap::referral_connector
@@ -243,6 +243,16 @@ TEST_CASE("chase_search: continuation references are followed", "[net][referral]
 	REQUIRE(c.size() == 1);
 	CHECK(c[0].scope == ldap::search_scope::single_level);
 	CHECK(c[0].filter == (ldap::filters::attr("uid") == "other"));
+}
+
+TEST_CASE("chase_search: an empty connection is not_connected", "[net][referral]")
+{
+	world w;
+	ldap::connection none;
+	auto r = w.run(ldap::chase_search(none, search(), w.connector()));
+	REQUIRE_FALSE(r.has_value());
+	CHECK(r.error().code == ldap::client_errc::not_connected);
+	CHECK(w.asked.empty());
 }
 
 TEST_CASE("chase_search: nothing is left on the caller's resource once it returns", "[net][referral]")

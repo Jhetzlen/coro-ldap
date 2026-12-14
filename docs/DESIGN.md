@@ -1299,9 +1299,9 @@ Referral chasing is opt-in, in three layers:
   ignored.
 - `chase_search` / `chase_compare` (`referral_chase.hpp`, `jhetz::ldap`)
   run the operation on a connection and follow what it returned through a
-  caller-supplied `referral_connector` (URL and depth to `connection *`;
-  null skips): the library never decides on its own whom to trust or which
-  credentials to present. One reference's URIs are alternatives (RFC
+  caller-supplied `referral_connector` (URL and depth to a `connection`;
+  an empty one skips): the library never decides on its own whom to trust
+  or which credentials to present. One reference's URIs are alternatives (RFC
   4511: "any supported URI may be used"), tried in order until one is
   followed. A referral result is chased depth first, with fallback to the
   next alternative; continuation references breadth first and
@@ -2573,6 +2573,11 @@ Implemented (steps 5a and 5b, `ldap::connection`, also in `jhetz_ldap`):
   reader wait for one slow consumer and stall every other operation, and a
   caller who waits on another operation before draining a stream would
   deadlock. Abandoning (destroying the stream) is the way to stop a search.
+  Taking responses already queued completes without suspending, and the
+  awaiter is resumed by symmetric transfer, which MSVC does not make a
+  tail call without optimization: each step would leave frames on the
+  stack. So after `max_responses_without_suspending` (16) in a row, the
+  next one goes through a post, which unwinds the stack.
 - Cancellation (5b): operations wait on a `capy::async_event`, wrapped in
   `corosio::timeout` when a deadline applies (`search_params::timeout`,
   else `connection_options::operation_timeout`; a search's deadline covers
@@ -3399,12 +3404,13 @@ and read through `detail::lease_access`.
   `sync::connection` does when its last handle is destroyed: no UnbindRequest, nothing left
   on the io_context. Unbinding cleanly at `close()` still works while
   the executor runs (from a task, as `examples/pool.cpp` does).
-- `client_observer`: virtual hooks, no-ops by default, called
+- `client_observer`: virtual `noexcept` hooks, no-ops by default, called
   synchronously on the client's strand: `on_connect(server, outcome)` after each
   attempt, `on_retry(server, error, delay)` when a server enters backoff,
   `on_disconnect(server, reason)` when a connection leaves the pool,
   `on_probe(server, outcome)`, `on_acquire_wait(waited)` once per acquire
-  that had to wait. None after `close()`. No logging dependency.
+  that had to wait, `on_referral(server, attempt)` for each referral URI a chase
+  follows. None after `close()`. No logging dependency.
 - Setup helpers: `simple_bind_setup(dn, password)` and
   `sasl_bind_setup(factory, dn)`, the factory making a fresh mechanism per
   connection (a null one fails with `invalid_argument`, so the server is
