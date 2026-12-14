@@ -8,7 +8,6 @@
 
 #include <chrono>
 #include <cstddef>
-#include <memory_resource>
 
 namespace jhetz::ldap {
 
@@ -38,8 +37,6 @@ struct connection_options
 	// ldap::connect() only: StartTLS right after connecting; not with ldaps://
 	// or ldapi://.
 	bool start_tls = false;
-	// The connection's state and transport; must outlive the last handle.
-	std::pmr::memory_resource *memory = std::pmr::get_default_resource();
 };
 
 }// namespace jhetz::ldap

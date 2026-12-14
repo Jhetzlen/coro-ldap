@@ -59,7 +59,7 @@ auto connection::returning_handle(core_ref self, capy::task<result<void>> body) 
 
 connection::connection(corosio::io_context &ioc, net::transport t, const connection_options &options)
 {
-	std::pmr::memory_resource *mr = options.memory;
+	std::pmr::memory_resource *mr = std::pmr::get_default_resource();
 	std::pmr::polymorphic_allocator<> alloc(mr);
 	core_ = core_ref(alloc.new_object<core>(executor_type(ioc.get_executor()), std::move(t), options, mr));
 	core_->add_handle();
@@ -210,8 +210,7 @@ auto connect(corosio::io_context &ioc, url u, connection_options options) -> cap
 	  net::connect_options{ .timeout = options.timeout,
 		.tls = options.tls,
 		.attempt_delay = options.attempt_delay,
-		.tcp_no_delay = options.tcp_no_delay,
-		.memory = options.memory });
+		.tcp_no_delay = options.tcp_no_delay });
 	if (!t) {
 		co_return std::unexpected(std::move(t.error()));
 	}

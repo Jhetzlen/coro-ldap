@@ -2515,21 +2515,6 @@ TEST_CASE("connection: entries live on the resource given to search", "[net][con
 	CHECK(results.outstanding_count() == 0);
 }
 
-TEST_CASE("connection: ldap::connect keeps its state on connection_options::memory", "[net][connection][pmr]")
-{
-	counting_resource conn_mr;
-	{
-		tcp_mock_ldap m({ .memory = &conn_mr });
-		m.serve({ answer({ bind_resp(1) }), step{} });
-		REQUIRE(m.conn.is_open());
-		CHECK(conn_mr.outstanding_count() > 0);// the connection's state and transport
-		CHECK(m.run(m.conn.simple_bind(ldap::dn{ "cn=admin,dc=example,dc=org" }, "secret")).has_value());
-		CHECK(m.run(m.conn.unbind()).has_value());
-		m.check_server();
-	}
-	CHECK(conn_mr.outstanding_count() == 0);
-}
-
 // ---------------------------------------------------------------- over TCP
 
 TEST_CASE("connection: ldap::connect, bind, search and unbind over TCP", "[net][connection]")

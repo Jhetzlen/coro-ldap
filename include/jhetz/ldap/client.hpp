@@ -278,8 +278,8 @@ class client
   public:
 	using executor_type = connection::executor_type;
 
-	// Opens nothing yet; connections' state is allocated from
-	// `options.connection.memory`, which must outlive the client.
+	// Opens nothing yet; connections' state is allocated from the default
+	// memory resource current when each one is made.
 	client(boost::corosio::io_context &ioc, client_options options);
 	client(client &&other) noexcept = default;
 	auto operator=(client &&other) noexcept -> client &;

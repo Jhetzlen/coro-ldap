@@ -3053,14 +3053,11 @@ lose the connection along with the error.
   so an arena fits it. The connection's internals (buffers, the encoded
   PDUs, the pending requests, single-response answers, the stream, paged
   search and transaction state) allocate and free on every request, from
-  several strands for an `ldap::client`, so they need a general-purpose,
-  thread-safe resource. It is `connection_options::memory` (and
-  `net::connect_options::memory`, `transport::wrap`'s `mr`), defaulted to
-  the default resource where the options are made, so the resource a
-  connection keeps until its last handle is visible at the call site (a
-  default resource the caller scopes and destroys while a connection lives
-  would otherwise be freed into at teardown). Measured (MSVC 19.44
-  Release, 20,000 compares over a socket pair): a pool as that resource gained 6-7%, the
+  several strands for an `ldap::client`, so they take the default
+  resource current when the connection is made; a parameter for it (until
+  0.3) could only take a general-purpose, thread-safe resource, which the
+  default resource already is. Measured (MSVC 19.44 Release, 20,000
+  compares over a socket pair): a pool as that resource gained 6-7%, the
   same as a pool installed as the default resource.
 - A per-message monotonic arena with a buffer that holds a typical
   response decodes with no heap allocations, and faster than the default
