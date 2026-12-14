@@ -1429,7 +1429,8 @@ itself needs only ICU.
   whose `next()` yields `record<T>` one at a time (the first entry that does
   not decode ends the stream with its error, as it fails `search()`;
   `stream()` is the underlying stream; on a client, one shared lease held
-  by the stream). Values
+  by the stream; destroying the `record_stream` ends a pending `next()`
+  with `canceled`, as for the underlying stream). Values
   that do not encode fail before anything is sent (`add uid=...:
   attribute mail: ...`, `modify uid=...: replace mail: ...`).
   `schema_check::on_first_use` (the enum is in repository.hpp) loads the

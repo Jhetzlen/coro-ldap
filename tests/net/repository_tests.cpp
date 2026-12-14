@@ -1049,6 +1049,97 @@ TEST_CASE("repository: search_paged_stream decodes the entries of every page", "
 	  Catch::Matchers::EndsWith("filter uid: not valid UTF-8 (ill-formed sequence at offset 1)"));
 }
 
+TEST_CASE("repository: a record_stream destroyed after next() ends that next()", "[net][repository][stream]")
+{
+	mock_ldap m;
+	m.serve({ step{}, step{} });// reads the search and the abandon, answers nothing
+	ldap::repository s(m.conn, people_base, ldap::named_by<&person::uid>);
+	auto stream = std::make_optional(m.run(s.search_stream()));
+	REQUIRE(stream->has_value());
+	auto destroy = [&m, &stream] { run_on(m.ioc, m.conn.executor(), [&stream] { stream.reset(); }); };
+
+	SECTION("before the task starts")
+	{
+		auto next = (*stream)->next();
+		destroy();
+		auto r = m.run(std::move(next));
+		REQUIRE_FALSE(r.has_value());
+		CHECK(r.error().code == capy::cond::canceled);
+	}
+	SECTION("while it is suspended")
+	{
+		outcome<ldap::result<std::optional<ldap::record<person>>>> out;
+		spawn(m.ioc, (*stream)->next(), out);
+		drive_until(m.ioc, [&m] { return !m.log.received.empty(); });
+		while (m.ioc.poll() != 0) {}// next() waits for a response
+		REQUIRE_FALSE(out.done());
+		destroy();
+		drive_until(m.ioc, [&out] { return out.done(); });
+		REQUIRE_FALSE(out.get().has_value());
+		CHECK(out.get().error().code == capy::cond::canceled);
+	}
+	SECTION("the task never awaited, destroyed last")
+	{
+		auto next = std::make_optional((*stream)->next());
+		destroy();
+		next.reset();
+	}
+	SECTION("the task never awaited, destroyed first")
+	{
+		{
+			auto next = (*stream)->next();
+		}
+		destroy();
+	}
+	drive_until(m.ioc, [&m] { return m.log.received.size() == 2; });
+	CHECK(m.log.received[1] == ldap::message{ 2, ldap::abandon_request{ 1 } });
+	CHECK(m.conn.outstanding_count() == 0);
+	CHECK(m.conn.is_open());
+}
+
+TEST_CASE("repository: a paged record_stream destroyed after next() ends that next()", "[net][repository][paged]")
+{
+	mock_ldap m;
+	m.serve({ answer({ person_entry(1, "a", "1000") }), step{} });// the first page's entry, then reads the abandon
+	ldap::repository s(m.conn, people_base, ldap::named_by<&person::uid>);
+	auto pages = std::make_optional(m.run(s.search_paged_stream(ldap::filters::field<&person::uid>().present(), 1)));
+	REQUIRE(pages->has_value());
+	auto a = m.run((*pages)->next());
+	REQUIRE(a.has_value());
+	REQUIRE(a->has_value());
+	auto destroy = [&m, &pages] { run_on(m.ioc, m.conn.executor(), [&pages] { pages.reset(); }); };
+
+	SECTION("before the task starts")
+	{
+		auto next = (*pages)->next();
+		destroy();
+		auto r = m.run(std::move(next));
+		REQUIRE_FALSE(r.has_value());
+		CHECK(r.error().code == capy::cond::canceled);
+	}
+	SECTION("while it is suspended")
+	{
+		outcome<ldap::result<std::optional<ldap::record<person>>>> out;
+		spawn(m.ioc, (*pages)->next(), out);
+		while (m.ioc.poll() != 0) {}// next() waits for the rest of the page
+		REQUIRE_FALSE(out.done());
+		destroy();
+		drive_until(m.ioc, [&out] { return out.done(); });
+		REQUIRE_FALSE(out.get().has_value());
+		CHECK(out.get().error().code == capy::cond::canceled);
+	}
+	SECTION("the task never awaited, destroyed last")
+	{
+		auto next = std::make_optional((*pages)->next());
+		destroy();
+		next.reset();
+	}
+	drive_until(m.ioc, [&m] { return m.log.received.size() == 2; });
+	CHECK(m.log.received[1] == ldap::message{ 2, ldap::abandon_request{ 1 } });
+	CHECK(m.conn.outstanding_count() == 0);
+	CHECK(m.conn.is_open());
+}
+
 TEST_CASE("repository: search_paged collects the entries of every page", "[net][repository][paged]")
 {
 	mock_ldap m;
