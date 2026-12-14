@@ -342,8 +342,9 @@ itself needs only ICU.
     Clang). `ldapi://` and IPv6 are tested there, IPv6 over `[::1]` and a
     link-local address with a zone. CI builds with GCC 16 and Clang 23
     (libstdc++ 16).
-  - The transport's own block and name come from the default memory
-    resource current when it is made (also for `transport::wrap`).
+  - The transport's own block and name come from `connect_options::memory`
+    (`transport::wrap(stream, name, mr)`'s `mr`), which must outlive the
+    transport; both default to `std::pmr::get_default_resource()` at the call.
   - `ldapi://` connects to the Unix socket named by the host part, which
     must fit in `sockaddr_un`; on Windows (AF_UNIX, code-only) a path
     outside the ANSI code page may not reach the right file. `connect()`
@@ -468,7 +469,7 @@ itself needs only ICU.
   (1,000,000 decoded strings per response by default),
   `attempt_delay`, `tls_shutdown_timeout` (1 s), `operation_timeout`
   (30 s, the limit of each operation without a `.timeout` of its own),
-  `allow_cleartext_passwords`, `start_tls`). Timeouts are plain
+  `allow_cleartext_passwords`, `start_tls`, `memory`). Timeouts are plain
   `milliseconds` and `ldap::no_timeout` (timeout.hpp) is the one spelling
   of "no limit", in the options and in a request's `.timeout`; `nullopt`
   exists only in a request's `.timeout` and means the connection's
@@ -608,17 +609,16 @@ itself needs only ICU.
   allow that (the default resource, `std::pmr::synchronized_pool_resource`,
   or an arena that frees nothing until the search ends). The connection's
   own state (its buffers, each request's encoded PDU, non-search answers,
-  stream, paged search and transaction state) comes from the default
-  memory resource current when the connection is made, which must stay
-  installed and alive until the io_context's work for the connection is
-  done; to pool it, install a pool as the default resource (a
-  `std::pmr::synchronized_pool_resource` unless one thread runs the
-  io_context). Breaking (0.4): `connect()`, the constructor,
-  `ldap::client`, the sync facade, `net::connect` and `transport::wrap`
-  took a memory resource for it; it served no allocation the default
-  resource cannot, and a monotonic or unsynchronized one broke them. Of the
-  constructor's `connection_options` only `max_message_size` and
-  `operation_timeout` apply.
+  stream, paged search and transaction state) and its transport come from
+  `connection_options::memory`, which defaults to
+  `std::pmr::get_default_resource()` when the options are made and must
+  outlive the last handle and the io_context's work for the connection. It
+  allocates and frees on every request, from several threads when several
+  run the io_context: a general-purpose resource such as
+  `std::pmr::synchronized_pool_resource` (an unsynchronized pool if one
+  thread runs it), not a monotonic arena. Of the constructor's
+  `connection_options` only `max_message_size`, `operation_timeout` and
+  `memory` apply.
   Lifetime: the last handle's destruction closes the transport without an
   UnbindRequest (`co_await unbind()` first for a clean shutdown); a moved-from
   connection is default-constructed (not connected), `close()` is
@@ -1661,10 +1661,10 @@ itself needs only ICU.
   both). An exception the authorizer throws propagates out of `search()`
   / `compare()` (`sync::client` rethrows it), the chase's referred
   connections closed and the lease returned.
-  Lifetime: the io_context must outlive the client and its leases, the
-  default memory resource the client's connections were made with the work
-  left on the io_context (until `run()` returns), the observer the client
-  or its `close()`. The observer, the
+  Lifetime: the io_context must outlive the client and its leases,
+  `client_options::connection.memory` the work left on the io_context
+  (until `run()` returns), the observer the client or its `close()`. The
+  observer, the
   authorizer and `session_setup` run on the client's strand;
   `session_setup` is copied into each attempt and may run concurrently
   for several connections. A connection leaving the pool after
@@ -2032,7 +2032,8 @@ and `std::variant` members). The request operations (`bind_request`,
 resource: they are built once per operation, never bulk-decoded. Parsing and decoding take the resource:
 `decode_options::memory`, `filter::parse(text, mr)`, `dn::parse(text, mr)`, `rdn::parse(text, mr)`, `attribute_description::parse(text, mr)`,
 `url::parse(text, mr)`, `filters::attr(name, alloc)`, `encode(m, mr)`.
-`read_buffer`, `connect` and `transport::wrap` take a `memory_resource*` too.
+`read_buffer`, `transport::wrap`, `net::connect_options::memory` and
+`connection_options::memory` take a `memory_resource*` too.
 The defaults are the default resource, i.e. the heap, so nothing changes
 unless a resource is given.
 - Lifetime rule: an object decoded into (or built on) a caller-supplied

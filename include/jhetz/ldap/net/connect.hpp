@@ -77,6 +77,8 @@ struct connect_options
 	// Happy Eyeballs Connection Attempt Delay (RFC 8305 section 5).
 	std::chrono::milliseconds attempt_delay{ default_attempt_delay };
 	bool tcp_no_delay = true;
+	// The transport's state; must outlive the transport.
+	std::pmr::memory_resource *memory = std::pmr::get_default_resource();
 };
 
 // Connects to the server named by `u`; `ioc` must outlive the transport.

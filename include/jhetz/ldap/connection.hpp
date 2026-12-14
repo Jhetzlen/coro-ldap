@@ -77,7 +77,7 @@ class connection
 	// Not connected.
 	connection() noexcept = default;
 	// Runs LDAP over an open transport whose I/O runs on `ioc`. Its state is
-	// allocated from the default memory resource current at construction.
+	// allocated from `options.memory`.
 	connection(boost::corosio::io_context &ioc, net::transport t, const connection_options &options = {});
 	// Another handle on the same session.
 	connection(const connection &other) noexcept;
