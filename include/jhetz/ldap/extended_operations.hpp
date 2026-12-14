@@ -1,6 +1,6 @@
 // Who am I? (RFC 4532) and Password Modify (RFC 3062) as free functions over
-// any source with extended(). The tasks refer to `d`, which must outlive
-// them.
+// any source with extended(). Each calls d.extended() at once and holds its
+// task, not `d`.
 #pragma once
 
 #include "jhetz/ldap/controls.hpp"
@@ -51,6 +51,15 @@ namespace detail {
 	  set_password_request(std::string_view op, const dn &user, std::string *old_password, std::string &new_password)
 		-> result<password_modify_call>;
 	[[nodiscard]] auto set_password_result(result<extended_result> r, std::string_view context) -> result<void>;
+
+	using extended_task = boost::capy::task<result<extended_result>>;
+	// The tasks awaiting d.extended()'s task and decoding its result.
+	[[nodiscard]] auto who_am_i_reply(extended_task pending) -> boost::capy::task<result<std::string>>;
+	[[nodiscard]] auto password_modify_reply(extended_task pending, std::string context)
+	  -> boost::capy::task<result<std::optional<std::string>>>;
+	[[nodiscard]] auto set_password_reply(extended_task pending, std::string context)
+	  -> boost::capy::task<result<void>>;
+	[[nodiscard]] auto set_password_failed(error e) -> boost::capy::task<result<void>>;
 }// namespace detail
 
 // The authorization identity of `d`'s session: "dn:<dn>", "u:<user>", or ""
@@ -58,7 +67,7 @@ namespace detail {
 template<extended_directory D>
 auto who_am_i(D &d, extended_controls controls = {}) -> boost::capy::task<result<std::string>>
 {
-	co_return detail::who_am_i_result(co_await d.extended(detail::who_am_i_request(std::move(controls))));
+	return detail::who_am_i_reply(d.extended(detail::who_am_i_request(std::move(controls))));
 }
 
 // Password Modify (RFC 3062); returns the generated password when
@@ -67,29 +76,29 @@ template<extended_directory D>
 auto password_modify(D &d, password_modify_params request) -> boost::capy::task<result<std::optional<std::string>>>
 {
 	auto call = detail::password_modify_request(request);
-	co_return detail::password_modify_result(co_await d.extended(std::move(call.request)), call.context);
+	return detail::password_modify_reply(d.extended(std::move(call.request)), std::move(call.context));
 }
 
 // Password Modify with `user` as userIdentity (empty: the bound user):
 // change_password needs the old password, reset_password does not.
 template<extended_directory D>
-auto change_password(D &d, dn user, std::string old_password, std::string new_password)
+auto change_password(D &d, const dn &user, std::string old_password, std::string new_password)
   -> boost::capy::task<result<void>>
 {
 	auto call = detail::set_password_request("change password", user, &old_password, new_password);
 	if (!call) {
-		co_return std::unexpected(std::move(call.error()));
+		return detail::set_password_failed(std::move(call.error()));
 	}
-	co_return detail::set_password_result(co_await d.extended(std::move(call->request)), call->context);
+	return detail::set_password_reply(d.extended(std::move(call->request)), std::move(call->context));
 }
 template<extended_directory D>
-auto reset_password(D &d, dn user, std::string new_password) -> boost::capy::task<result<void>>
+auto reset_password(D &d, const dn &user, std::string new_password) -> boost::capy::task<result<void>>
 {
 	auto call = detail::set_password_request("reset password", user, nullptr, new_password);
 	if (!call) {
-		co_return std::unexpected(std::move(call.error()));
+		return detail::set_password_failed(std::move(call.error()));
 	}
-	co_return detail::set_password_result(co_await d.extended(std::move(call->request)), call->context);
+	return detail::set_password_reply(d.extended(std::move(call->request)), std::move(call->context));
 }
 
 }// namespace jhetz::ldap

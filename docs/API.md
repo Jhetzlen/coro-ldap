@@ -868,8 +868,8 @@ itself needs only ICU.
   filters as trees. Without a request `timeout`, each request has its
   connection's `operation_timeout`; a connector ignoring the stop token is
   bounded only by itself, and its connection is then not used. The
-  connector's connections must belong to the origin's executor, and the
-  origin and those connections must outlive the task.
+  connector's connections must belong to the origin's executor and
+  outlive the task; the task holds a copy of the origin.
 - `jhetz/ldap/extended_operations.hpp`: the standard
   extended operations as free functions over `ldap::extended_directory`
   (anything with `connection`'s `extended()`: `connection`, `client`),
@@ -879,9 +879,10 @@ itself needs only ICU.
   params)` (the request as the RFC has it, a generated password
   returned), and two conveniences over it, `change_password(d, user, old,
   new)` (a user's own) and `reset_password(d, user, new)` (an
-  administrator's; an empty `user` is the bound user). The tasks refer
-  to `d`, which must outlive them (an `ldap::client` too: unlike
-  `client::extended()`'s own task, these hold the client).
+  administrator's; an empty `user` is the bound user). Each call runs
+  `d.extended()` at once and its task holds that task, not `d`: it needs
+  what `d.extended()`'s task needs (an `ldap::client`'s does not refer to
+  the client).
   `sync_extended_operations.hpp`: the same
   four, blocking, over `sync::connection`, `sync::client` and the sync
   leases (`sync::directory`), each running the async one with
@@ -1342,7 +1343,8 @@ itself needs only ICU.
   concept, the protocol operations a layer runs on (`search`, `add`,
   `modify`, `del`, `modify_dn`, `compare` with `connection`'s signatures
   and results), satisfied by `connection` and `client`; `ldap::load_schema(directory &)`, the subschema
-  read over the public `search`; a limit code with no entry on either
+  read over the public `search` (its task holds a copy of a `connection`;
+  any other directory must outlive it); a limit code with no entry on either
   read is an error. `ldap::load_schema(client &)` (defined in jhetz::ldap) runs both searches on one shared lease, so
   the root DSE and the subschema come from the same server, and runs
   them once more on a new lease after `cond::connection_lost` (not after
@@ -1568,9 +1570,9 @@ itself needs only ICU.
   set, and `client_errc::not_connected` once `close()` was called or on a
   moved-from client; `acquire_exclusive()` fails the same way. The task
   does not refer to the client, which may be moved or destroyed while it
-  runs (destroying it fails the task with `not_connected`). The free `chase_search`, `chase_compare`,
-  `make_same_policy_connector` and `ad::change_password` /
-  `reset_password` take a `connection &` (a lease's too). `servers` (checked with `url::check_server()` when the
+  runs (destroying it fails the task with `not_connected`). The free `chase_search` and `chase_compare` take a `connection` (a
+  lease's too, copied), `make_same_policy_connector` and
+  `ad::change_password` / `reset_password` a `connection &`. `servers` (checked with `url::check_server()` when the
   client is built: an empty list or a refused entry fails every
   `acquire()` with `invalid_url`), then the text URLs of `server_urls`
   (`{.server_urls = {"ldaps://ldap1.example.org", ...}}`, parsed with

@@ -38,14 +38,14 @@ template<class T> struct chase_result
 	bool origin_failed = false;
 };
 
-auto chase_search(connection &origin,
+auto chase_search(connection origin,
   search_params request,
   referral_connector connector,
   referral_limits policy,
   std::pmr::memory_resource *mr,
   chase_settings settings) -> boost::capy::task<chase_result<search_result>>;
 
-auto chase_compare(connection &origin,
+auto chase_compare(connection origin,
   compare_params request,
   referral_connector connector,
   referral_limits policy,

@@ -18,6 +18,7 @@
 namespace jhetz::ldap {
 
 class client;
+class connection;
 
 template<class D>
 concept directory =
@@ -52,17 +53,27 @@ namespace detail {
 
 	// client_errc::schema_mismatch with the report.
 	[[nodiscard]] auto schema_mismatch(std::string_view type, const schema_report &report) -> error;
+
+	// load_schema's searches, each made with search(params).
+	template<class Search> auto load_schema_with(Search search) -> boost::capy::task<result<server_schema>>
+	{
+		auto sub = subschema_request(co_await search(root_dse({ "subschemaSubentry" })));
+		if (!sub) {
+			co_return std::unexpected(std::move(sub.error()));
+		}
+		co_return subschema_of(co_await search(std::move(sub->request)), sub->where);
+	}
 }// namespace detail
 
-// Reads the server's subschema (RFC 4512 section 4.2). `d` must outlive the
-// task.
+// Reads the server's subschema (RFC 4512 section 4.2). The task holds a
+// copy of an ldap::connection; any other `d` must outlive it.
 template<directory D> auto load_schema(D &d) -> boost::capy::task<result<server_schema>>
 {
-	auto sub = detail::subschema_request(co_await d.search(root_dse({ "subschemaSubentry" })));
-	if (!sub) {
-		co_return std::unexpected(std::move(sub.error()));
+	if constexpr (std::same_as<D, connection>) {
+		return detail::load_schema_with([c = d](search_params p) mutable { return c.search(std::move(p)); });
+	} else {
+		return detail::load_schema_with([&d](search_params p) { return d.search(std::move(p)); });
 	}
-	co_return detail::subschema_of(co_await d.search(std::move(sub->request)), sub->where);
 }
 
 // load_schema on one shared lease of a client's pool, retried once after
