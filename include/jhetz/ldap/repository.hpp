@@ -468,13 +468,7 @@ template<class T, class Stream> class record_stream
 	{}
 
 	// The next record, nullopt at the end, or an error.
-	auto next() -> boost::capy::task<result<std::optional<record<T>>>>
-	{
-		if (!shared_) {
-			shared_ = std::make_shared<shared>();
-		}
-		return next_of(entries_.next(), shared_);
-	}
+	auto next() -> boost::capy::task<result<std::optional<record<T>>>> { return next_of(entries_.next(), shared_); }
 
 	[[nodiscard]] auto done() const noexcept -> bool
 	{
@@ -495,7 +489,7 @@ template<class T, class Stream> class record_stream
 	static auto next_of(entry_task pending, std::shared_ptr<shared> held)
 	  -> boost::capy::task<result<std::optional<record<T>>>>
 	{
-		if (held->failed) {
+		if (held && held->failed) {
 			co_return std::unexpected(*held->failed);
 		}
 		auto e = co_await std::move(pending);

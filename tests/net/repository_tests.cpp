@@ -1134,6 +1134,13 @@ TEST_CASE("repository: a paged record_stream destroyed after next() ends that ne
 		destroy();
 		next.reset();
 	}
+	SECTION("the task never awaited, destroyed first")
+	{
+		{
+			auto next = (*pages)->next();
+		}
+		destroy();
+	}
 	drive_until(m.ioc, [&m] { return m.log.received.size() == 2; });
 	CHECK(m.log.received[1] == ldap::message{ 2, ldap::abandon_request{ 1 } });
 	CHECK(m.conn.outstanding_count() == 0);
