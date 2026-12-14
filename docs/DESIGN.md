@@ -2806,42 +2806,43 @@ Implemented (steps 5a and 5b, `ldap::connection`, also in `jhetz_ldap`):
   - capy::strand cannot be entered synchronously (its lock is private), so
     the noexcept paths called off it, `connection::close()`, the
     destructors (connection, `search_stream`, `paged_search`,
-    `transaction`) and `detail::connection_access::set_close_hook`, post their work
-    (`detail::run_on_strand`), unless the calling thread runs the strand,
-    or the io_context is stopped and the calling thread is not inside its
-    `run()`: then the work runs inline. `stopped()` is true from `stop()`
-    on, while other threads may still finish a handler on the strand, and
-    nothing public tells whether one does, so the inline path is
-    documented as needing those threads joined first: an interim
+    `transaction`) and `detail::connection_access::set_close_hook`, post
+    their work (`detail::run_on_strand`), unless the calling thread runs
+    the strand, or the io_context is stopped and the calling thread is not
+    inside its `run()`: then the work runs inline. `stopped()` is true
+    from `stop()` on, while other threads may still finish a handler on
+    the strand, and nothing public tells whether one does, so the inline
+    path is documented as needing those threads joined first and the
+    io_context not restarted and run during the call: an interim
     precondition, stated once in API.md (the connection.hpp entry's
     "Threading"; the client.hpp entry refers to it), that cannot be
     detected today (the strand's lock is private, and `stopped()` says
     nothing about threads still in a handler; TSan reports a violation).
-    The way out
-    is upstream: a synchronous try-enter on `capy::strand`, after which `run_on_strand`
-    runs the work inline when the strand is idle and posts it otherwise.
-    Rejected meanwhile: always posting (after `run()` returns from a stop,
-    destroying a connection would no longer close it; the cleanup waits
-    for a restart and is dropped with the io_context, leaking the stream
-    and transaction states); an `ldap::run(ioc)` wrapper counting the
-    threads inside `run()` (still a convention, nothing stops a direct
-    `ioc.run()`, and `run_one`, `run_for`, `poll` to mirror) or a counting
-    executor bracketing every resume (a frame per hop, a new
-    `executor_type`: option B by another name); and a patched Capy (the
-    build prefers an installed Capy through `FIND_PACKAGE_ARGS`, where a
-    fork-only API would not compile). The
+    The way out is upstream: a synchronous try-enter on `capy::strand`,
+    after which `run_on_strand` runs the work inline when the strand is
+    idle and posts it otherwise. Rejected meanwhile: always posting (after
+    `run()` returns from a stop, destroying a connection would no longer
+    close it; the cleanup waits for a restart and is dropped with the
+    io_context, leaking the stream and transaction states); an
+    `ldap::run(ioc)` wrapper counting the threads inside `run()` (still a
+    convention, nothing stops a direct `ioc.run()`, and `run_one`,
+    `run_for`, `poll` to mirror) or a counting executor bracketing every
+    resume (a frame per hop, a new `executor_type`: option B by another
+    name); doing the dropped work in a queued handler's destructor (it
+    runs during the io_context's shutdown, after its services are torn
+    down); and a patched Capy (the build prefers an installed Capy through
+    `FIND_PACKAGE_ARGS`, where a fork-only API would not compile). The
     `std::jthread` declaration-order pitfall is in API.md's threading
-    section. Called from inside
-    `run()` after `stop()`, the work is posted: a strand busy on another
-    thread runs it before that thread leaves `run()` (capy's strand
-    invoker empties its queue whatever `stop()` says), an idle one when
-    the io_context is restarted and run. Breaking rule (user decision, option A of nj9):
-    after destroying a stream, paged search or transaction off the strand,
-    the memory resource of its entries must outlive the next run of the
-    io_context, which runs the posted cleanup, and `close()` takes effect
-    then. An own strand-like executor whose lock could be taken
-    synchronously (option B) would have kept the synchronous semantics; it
-    was not chosen.
+    section. Called from inside `run()` after `stop()`, the work is
+    posted: a strand busy on another thread runs it before that thread
+    leaves `run()` (capy's strand invoker empties its queue whatever
+    `stop()` says), an idle one when the io_context is restarted and run.
+    Breaking rule (user decision, option A of nj9): after destroying a
+    stream, paged search or transaction off the strand, the memory
+    resource of its entries must outlive the next run of the io_context,
+    which runs the posted cleanup, and `close()` takes effect then. An own
+    strand-like executor whose lock could be taken synchronously (option
+    B) would have kept the synchronous semantics; it was not chosen.
   - `ldap::client` has a strand of its own for the pool state
     (`client::executor()`); acquire(), the forwarders, `close()` and a
     lease's release enter it the same way. Its connections keep their own
@@ -3252,25 +3253,25 @@ and read through `detail::lease_access`.
   Bind, `start_tls()` and `unbind()` belong on exclusive leases. A
   shared `lease` gives the `connection` itself, as an `exclusive_lease`
   does (both derive from `detail::lease_base`: `server()`, `release()`,
-  `operator bool`); its `simple_bind`, `sasl_bind`, `start_tls`, `unbind`
-  and `close` change the session for every lease sharing the connection
-  (a bind retires it, see below). An earlier
+  `operator bool`); its `simple_bind`, `sasl_bind`, `start_tls`,
+  `unbind` and `close` change the session for every lease sharing the
+  connection (a bind retires it, see below). An earlier
   `shared_connection` type without those five made that misuse not
-  compile; it was removed (it was not
-  useful), and what took one (the free `chase_search`, `chase_compare`,
-  `make_same_policy_connector`, `ad::change_password` /
-  `reset_password`) takes `connection &` again. Copying the leased
-  `connection` makes a handle the pool does not track: the
-  pool's bookkeeping counts leases, not handles, and it ends a connection
-  leaving the pool with an explicit `close()` or `unbind()`, never by
-  dropping its own handle, so the session ends for such copies too; an
-  exclusive lease's exclusivity covers leases only. The `acquire_options{.exclusive}`
-  run-time flag stays two calls. The blocking facade matches:
-  `sync::lease` (`acquire()`) and `sync::exclusive_lease`
-  (`acquire_exclusive()`) both have every `sync::connection` operation,
-  both `sync::basic_lease<Exclusive>`. The header says to use one client
-  per identity and keep binds to the setup; per-identity sub-pools are a
-  later bead. (`acquire()` is not a
+  compile; it was removed (it was not useful), and what took one (the
+  free `chase_search`, `chase_compare`, `make_same_policy_connector`,
+  `ad::change_password` / `reset_password`) now take a `connection` (a
+  lease's, copied), `make_same_policy_connector` a `connection &`.
+  Copying the leased `connection` makes a handle the pool does not
+  track: the pool's bookkeeping counts leases, not handles, and it ends
+  a connection leaving the pool with an explicit `close()` or
+  `unbind()`, never by dropping its own handle, so the session ends for
+  such copies too; an exclusive lease's exclusivity covers leases only.
+  The `acquire_options{.exclusive}` run-time flag stays two calls. The
+  blocking facade matches: `sync::lease` (`acquire()`) and
+  `sync::exclusive_lease` (`acquire_exclusive()`) both have every
+  `sync::connection` operation, both `sync::basic_lease<Exclusive>`. The
+  header says to use one client per identity and keep binds to the
+  setup; per-identity sub-pools are a later bead. (`acquire()` is not a
   coroutine: it copies the shared state into the task, so the client may
   be moved or destroyed before the task runs.)
 - Servers, in priority order. A connection attempt tries every server

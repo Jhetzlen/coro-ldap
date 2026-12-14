@@ -688,11 +688,10 @@ itself needs only ICU.
   stopped io_context, require that no thread is still inside `run()` (or
   `run_one()`, `run_for()`, `poll()`) of that io_context: join those
   threads first. Nor may another thread restart it (`restart()`, which
-  `ldap::run` calls) and run it until the call returns: the work then runs
-  at once, not on the strand. A violation is a data race, which TSan
-  reports. With
-  `std::jthread`s, declaration order decides: members and locals are
-  destroyed in reverse order, so declare the threads after the
+  `ldap::run` calls) and run it before the call returns: the inline work
+  would race the strand's. A violation is a data race, which TSan
+  reports. With `std::jthread`s, declaration order decides: members and
+  locals are destroyed in reverse order, so declare the threads after the
   connections, clients, streams and transactions they serve, and they are
   joined before those are destroyed:
 
