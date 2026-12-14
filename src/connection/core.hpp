@@ -60,6 +60,9 @@ namespace detail {
 		auto operator=(const pdu_bytes &) -> pdu_bytes & = delete;
 		auto operator=(pdu_bytes &&other) -> pdu_bytes &
 		{
+			if (this == &other) {
+				return *this;
+			}
 			wipe();
 			bytes = std::move(other.bytes);
 			secret = other.secret;
@@ -635,6 +638,12 @@ namespace detail {
 	}
 	template<class Core> counted_ref<Core>::counted_ref(const counted_ref &o) noexcept : counted_ref(o.p_) {}
 	template<class Core> counted_ref<Core>::counted_ref(counted_ref &&o) noexcept : p_(std::exchange(o.p_, nullptr)) {}
+	template<class Core> auto counted_ref<Core>::operator=(const counted_ref &o) noexcept -> counted_ref &
+	{
+		counted_ref copy(o);
+		std::swap(p_, copy.p_);
+		return *this;
+	}
 	template<class Core> auto counted_ref<Core>::operator=(counted_ref &&o) noexcept -> counted_ref &
 	{
 		counted_ref moved(std::move(o));

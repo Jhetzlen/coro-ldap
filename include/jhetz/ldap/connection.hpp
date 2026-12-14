@@ -55,7 +55,7 @@ namespace detail {
 		explicit counted_ref(Core *p) noexcept;
 		counted_ref(const counted_ref &o) noexcept;
 		counted_ref(counted_ref &&o) noexcept;
-		auto operator=(const counted_ref &) -> counted_ref & = delete;
+		auto operator=(const counted_ref &o) noexcept -> counted_ref &;
 		auto operator=(counted_ref &&o) noexcept -> counted_ref &;
 		~counted_ref();
 

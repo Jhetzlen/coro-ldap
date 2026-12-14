@@ -75,11 +75,6 @@ enum class disconnect_reason {
 class client_observer
 {
   public:
-	client_observer() = default;
-	client_observer(const client_observer &) = default;
-	client_observer(client_observer &&) = default;
-	auto operator=(const client_observer &) -> client_observer & = default;
-	auto operator=(client_observer &&) -> client_observer & = default;
 	virtual ~client_observer() = default;
 
 	// A connection attempt to `server` ended (connect, StartTLS, setup).
@@ -114,6 +109,13 @@ class client_observer
 		(void)server;
 		(void)attempt;
 	}
+
+  protected:
+	client_observer() = default;
+	client_observer(const client_observer &) = default;
+	client_observer(client_observer &&) = default;
+	auto operator=(const client_observer &) -> client_observer & = default;
+	auto operator=(client_observer &&) -> client_observer & = default;
 };
 
 // A referred server a chase would contact. `target` is as the server sent
@@ -241,7 +243,8 @@ class lease : public detail::lease_base
 	auto operator=(const lease &) -> lease & = delete;
 	~lease() = default;
 
-	// Precondition: *this is true.
+	// Precondition: *this is true. Like a pointer, const does not propagate to
+	// the connection.
 	[[nodiscard]] auto get() const noexcept -> connection & { return pooled(); }
 	auto operator*() const noexcept -> connection & { return pooled(); }
 	auto operator->() const noexcept -> connection * { return &pooled(); }
@@ -262,7 +265,8 @@ class exclusive_lease : public detail::lease_base
 	auto operator=(const exclusive_lease &) -> exclusive_lease & = delete;
 	~exclusive_lease() = default;
 
-	// Precondition: *this is true.
+	// Precondition: *this is true. Like a pointer, const does not propagate to
+	// the connection.
 	[[nodiscard]] auto get() const noexcept -> connection & { return pooled(); }
 	auto operator*() const noexcept -> connection & { return pooled(); }
 	auto operator->() const noexcept -> connection * { return &pooled(); }
