@@ -519,6 +519,8 @@ namespace detail {
 				}
 				if (i < conns.size() && conns[i] == c) {
 					++i;
+				} else {// a hook may have erased an earlier one too
+					i = 0;
 				}
 			}
 		}

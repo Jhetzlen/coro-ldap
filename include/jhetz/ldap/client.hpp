@@ -71,7 +71,7 @@ enum class disconnect_reason {
 };
 
 // Metrics and logging hooks, no-ops by default, called synchronously on the
-// client's executor; they must not throw. None runs after close() returned.
+// client's executor. None runs after close() returned.
 class client_observer
 {
   public:

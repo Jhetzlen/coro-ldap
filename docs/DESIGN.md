@@ -3399,7 +3399,7 @@ and read through `detail::lease_access`.
   `sync::connection` does when its last handle is destroyed: no UnbindRequest, nothing left
   on the io_context. Unbinding cleanly at `close()` still works while
   the executor runs (from a task, as `examples/pool.cpp` does).
-- `client_observer`: virtual hooks, no-ops by default, called
+- `client_observer`: virtual `noexcept` hooks, no-ops by default, called
   synchronously on the client's strand: `on_connect(server, outcome)` after each
   attempt, `on_retry(server, error, delay)` when a server enters backoff,
   `on_disconnect(server, reason)` when a connection leaves the pool,

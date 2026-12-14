@@ -810,11 +810,11 @@ itself needs only ICU.
   `co_await ldap::chase_search(conn, params, connector, policy, mr)` runs
   the search, then follows a referral result and the continuation
   references (RFC 4511 sections 4.1.10, 4.5.3) through `connector`, a
-  `referral_connector` (`std::function` returning
-  `task<result<connection>>` for a URL and its depth; an empty connection
-  skips it), which decides which servers may be contacted and how their connections are
-  bound. It returns a `search_result` (`entries, references, result_code,
-  matched_dn, diagnostic_message, controls, referrals, unlisted`, and
+  `referral_connector` (`std::function` returning `task<result<connection>>`
+  for a URL and its depth; an empty connection skips it), which decides which
+  servers may be contacted and how their connections are bound. It returns a
+  `search_result` (`entries, references, result_code, matched_dn,
+  diagnostic_message, controls, referrals, unlisted`, and
   `is_complete()`; the done fields are the origin's search's, or the referral
   target's: success or a limit code, as `search()`; on success, the first
   limit code a followed continuation reference's search ended with;
@@ -1591,12 +1591,12 @@ itself needs only ICU.
   done or in progress), is no longer handed out and closes once its last
   lease returns, and does not count against `max_connections` meanwhile.
   `client_observer` hooks (`on_connect`, `on_disconnect` with a
-  `disconnect_reason`, `on_retry`, `on_probe`, `on_acquire_wait`) are `noexcept`, do
-  nothing by default, and none runs after `close()`. `close()`,
-  `connection_count()`. Read forwarders `search(params, mr)`,
-  `search_stream(params, mr)` and `compare(params)` (`->
-  task<result<compare_result>>`: `matched`, and the chase's report) run the operation on a
-  shared lease and retry it
+  `disconnect_reason`, `on_retry`, `on_probe`, `on_acquire_wait`,
+  `on_referral`) are `noexcept`, do nothing by default, and none runs
+  after `close()`. `close()`, `connection_count()`. Read forwarders
+  `search(params, mr)`, `search_stream(params, mr)` and
+  `compare(params)` (`-> task<result<compare_result>>`: `matched`, and
+  the chase's report) run the operation on a shared lease and retry it
   once on another connection after `cond::connection_lost` or
   `cond::busy_or_unavailable` (a stream only before its first message;
   it holds the lease until destroyed; `ldap::search_paged_stream(client, ...)`
