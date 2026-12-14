@@ -79,10 +79,9 @@ namespace {
 
 namespace {
 
-	auto simple_bind_exchange(core_ref self, const dn &name, std::string password, std::string context)
+	auto simple_bind_exchange(core_ref self, const dn &name, const std::string &password, std::string context)
 	  -> capy::task<result<void>>
 	{
-		const detail::scope_exit wipe{ [&password] noexcept { detail::wipe_string(password); } };
 		if (!password.empty() && self->refuses_cleartext_password()) {
 			co_return fail(client_errc::tls_required,
 			  context + ": the password would be sent in clear (use ldaps://, start_tls() or "
@@ -104,7 +103,7 @@ namespace {
 	auto simple_bind_impl(core_ref self, dn name, std::string password) -> capy::task<result<void>>
 	{
 		const detail::scope_exit wipe{ [&password] noexcept { detail::wipe_string(password); } };
-		const std::string context = op_context("bind", name);
+		std::string context = op_context("bind", name);
 		if (!self) {
 			co_return std::unexpected(no_connection(context));
 		}
@@ -115,7 +114,7 @@ namespace {
 			co_return std::unexpected(std::move(b.error()));
 		}
 		connection::core::bind_scope exchange{ self };
-		co_return exchange.end(co_await simple_bind_exchange(self, name, std::move(password), std::move(context)));
+		co_return exchange.end(co_await simple_bind_exchange(self, name, password, std::move(context)));
 	}
 
 	auto sasl_bind_exchange(core_ref self, sasl_mechanism &mechanism, const dn &name, std::string context)

@@ -357,8 +357,9 @@ class connection::core
 
 	// The next response for `p`, waiting until `deadline` at most. On
 	// cancellation or timeout `p` is abandoned. Errors carry `context`.
-	auto next_response(detail::pending_op &p, std::optional<detail::clock::time_point> deadline, std::string context)
-	  -> boost::capy::task<result<message>>;
+	auto next_response(detail::pending_op &p,
+	  std::optional<detail::clock::time_point> deadline,
+	  std::string_view context) -> boost::capy::task<result<message>>;
 
 	// The state of `c` (null for a default-constructed or moved-from one).
 	static auto of(const connection &c) noexcept -> core * { return c.core_.get(); }
