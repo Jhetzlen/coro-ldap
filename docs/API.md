@@ -574,8 +574,8 @@ itself needs only ICU.
   `references()`) and `intermediate` (only when asked for). `next()` and
   `next_item()` may be mixed on a stream; `next()`, `search()` and
   `search_paged_stream()` drop the entries' controls and the intermediates.
-  A stream is move-only; do not destroy or move it while `next()` or
-  `next_item()` is suspended. After the end or an error, `next()` returns
+  A stream is move-only; destroying it ends a pending `next()` or
+  `next_item()` with `canceled`. After the end or an error, `next()` returns
   the same again without I/O. `references()` keeps every reference for
   the stream's life. `search_stream::item` is a `std::variant`, which is
   not allocator-aware: a `std::pmr::vector<item>` does not propagate its

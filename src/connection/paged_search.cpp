@@ -342,12 +342,11 @@ namespace {
 
 		[[nodiscard]] auto get() const noexcept -> paged_search::state * { return s_; }
 
-		// Drops one reference on `s`, freeing it with the last (on the strand:
-		// a task's frame ends there, the handle's reference is dropped there).
+		// Drops one reference on `s`; the last frees it on the strand.
 		static void release(paged_search::state *s) noexcept
 		{
 			if (s != nullptr && s->refs.fetch_sub(1, std::memory_order_acq_rel) == 1) {
-				free_paged(s);
+				detail::run_on_strand(*s->conn, [s] noexcept { free_paged(s); });
 			}
 		}
 

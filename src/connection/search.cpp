@@ -41,20 +41,48 @@ namespace {
 		return alloc.new_object<search_stream::state>(&c, entries, std::move(context));
 	}
 
-	void delete_state_now(search_stream::state *s) noexcept
+	// On the strand: frees `s`, which lives on its connection's resource.
+	void free_state(search_stream::state *s) noexcept
 	{
-		s->conn->abandon(s->op);
-		if (s->in_next) {
-			s->orphaned = true;// deleted when next() returns
-			return;
-		}
 		std::shared_ptr<void> owner = std::move(s->owner);// released last
-		core_ref keep = s->conn;// the state lives on the connection's resource
+		core_ref keep = s->conn;
 		std::pmr::polymorphic_allocator<> alloc(keep->mr());
 		alloc.delete_object(s);
 		keep = {};
 		owner.reset();
 	}
+
+	// A reference on a search_stream's state (none for null), taken when a
+	// next() task is made: the state outlives the task even when the stream
+	// is destroyed before the task runs, while it waits, or never runs it.
+	class stream_ref
+	{
+	  public:
+		explicit stream_ref(search_stream::state *s) noexcept : s_(s)
+		{
+			if (s_ != nullptr) {
+				s_->refs.fetch_add(1, std::memory_order_relaxed);
+			}
+		}
+		stream_ref(stream_ref &&other) noexcept : s_(std::exchange(other.s_, nullptr)) {}
+		stream_ref(const stream_ref &) = delete;
+		auto operator=(const stream_ref &) -> stream_ref & = delete;
+		auto operator=(stream_ref &&) -> stream_ref & = delete;
+		~stream_ref() { release(s_); }
+
+		[[nodiscard]] auto get() const noexcept -> search_stream::state * { return s_; }
+
+		// Drops one reference on `s`; the last frees it on the strand.
+		static void release(search_stream::state *s) noexcept
+		{
+			if (s != nullptr && s->refs.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+				detail::run_on_strand(*s->conn, [s] noexcept { free_state(s); });
+			}
+		}
+
+	  private:
+		search_stream::state *s_;
+	};
 
 	// On the connection's strand: the search's registration is the reader's.
 	void delete_state(search_stream::state *s) noexcept
@@ -62,7 +90,11 @@ namespace {
 		if (s == nullptr) {
 			return;
 		}
-		detail::run_on_strand(*s->conn, [s] noexcept { delete_state_now(s); });
+		detail::run_on_strand(*s->conn, [s] noexcept {
+			s->destroyed = true;
+			s->conn->abandon(s->op);
+			stream_ref::release(s);// the stream's reference
+		});
 	}
 
 	auto core_stream_state(ldap::search_stream &s) noexcept -> search_stream::state *
@@ -71,12 +103,16 @@ namespace {
 	}
 
 	// next() (Item = entry) and next_item() (Item = search_stream::item).
-	template<class Item> auto next_of(search_stream::state *sp) -> capy::task<result<std::optional<Item>>>
+	template<class Item> auto next_of(stream_ref held) -> capy::task<result<std::optional<Item>>>
 	{
+		search_stream::state *sp = held.get();
 		if (sp == nullptr) {
 			co_return std::unexpected(no_connection("search"));
 		}
-		search_stream::state &s = *sp;// stable: the stream must not be moved while next() runs
+		search_stream::state &s = *sp;
+		if (s.destroyed) {
+			co_return fail(capy::error::canceled, s.context + " (search_stream destroyed)");
+		}
 		if (s.finished) {
 			if (s.error_) {
 				co_return std::unexpected(*s.error_);
@@ -88,18 +124,13 @@ namespace {
 			  s.context + " during an earlier next() or next_item() on this search_stream");
 		}
 		s.in_next = true;
-		const detail::scope_exit reset{ [&s] {
-			s.in_next = false;
-			if (s.orphaned) {
-				delete_state_now(&s);
-			}
-		} };
+		const detail::scope_exit reset{ [&s] { s.in_next = false; } };
 
 		const core_ref conn = s.conn;
 		while (true) {
 			auto m = co_await conn->next_response(s.op, s.deadline, s.context);
 			if (!m) {
-				if (s.orphaned) {
+				if (s.destroyed) {
 					co_return fail(capy::error::canceled, s.context + " (search_stream destroyed)");
 				}
 				s.finished = true;
@@ -223,7 +254,7 @@ namespace {
 			co_return std::unexpected(std::move(s.error()));
 		}
 		co_return co_await detail::collect_search(
-		  *s, [](ldap::search_stream &stream) { return next_of<entry>(core_stream_state(stream)); }, mr);
+		  *s, [](ldap::search_stream &stream) { return next_of<entry>(stream_ref(core_stream_state(stream))); }, mr);
 	}
 
 }// namespace
@@ -282,8 +313,9 @@ namespace detail {
 
 	namespace {
 
-		auto first_outcome_on_strand(search_stream::state &s) -> capy::task<result<std::optional<error>>>
+		auto first_outcome_on_strand(stream_ref held) -> capy::task<result<std::optional<error>>>
 		{
+			search_stream::state &s = *held.get();
 			using outcome = std::optional<error>;
 			pending_op &p = s.op;
 			const core_ref conn = s.conn;
@@ -329,8 +361,7 @@ namespace detail {
 				co_return std::optional<error>{ no_connection("search") };
 			}();
 		}
-		// Not a coroutine: the state is stable, the caller holds the stream.
-		return on_strand(s->conn, first_outcome_on_strand(*s));
+		return on_strand(s->conn, first_outcome_on_strand(stream_ref(s)));
 	}
 
 }// namespace detail
@@ -366,12 +397,12 @@ auto search_stream::controls() const noexcept -> const std::pmr::vector<control>
 
 auto search_stream::next() -> capy::task<result<std::optional<entry>>>
 {
-	return detail::on_strand(state_ == nullptr ? core_ref() : state_->conn, next_of<entry>(state_));
+	return detail::on_strand(state_ == nullptr ? core_ref() : state_->conn, next_of<entry>(stream_ref(state_)));
 }
 
 auto search_stream::next_item() -> capy::task<result<std::optional<item>>>
 {
-	return detail::on_strand(state_ == nullptr ? core_ref() : state_->conn, next_of<item>(state_));
+	return detail::on_strand(state_ == nullptr ? core_ref() : state_->conn, next_of<item>(stream_ref(state_)));
 }
 
 auto search_stream::reference_urls(std::pmr::memory_resource *mr) const -> std::pmr::vector<url>

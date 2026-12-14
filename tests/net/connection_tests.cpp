@@ -749,11 +749,54 @@ TEST_CASE("connection: a stream destroyed during next() ends that next()", "[net
 	outcome<ldap::result<std::optional<ldap::entry>>> first;
 	spawn(m.ioc, (*s)->next(), first);
 	drive_until(m.ioc, [&m] { return !m.log.received.empty(); });
+	while (m.ioc.poll() != 0) {}// next() waits for a response
 	CHECK_FALSE(first.done());
 	run_on(m.ioc, m.conn.executor(), [&s] { s.reset(); });
 	drive_until(m.ioc, [&first] { return first.done(); });
 	REQUIRE_FALSE(first.get().has_value());
 	CHECK(first.get().error().code == capy::cond::canceled);
+	CHECK(m.conn.outstanding_count() == 0);
+	drive_until(m.ioc, [&m] { return m.log.received.size() == 2; });
+	CHECK(m.log.received[1] == ldap::message{ 2, ldap::abandon_request{ 1 } });
+	CHECK(m.conn.is_open());
+}
+
+TEST_CASE("connection: a stream destroyed before its next() runs ends that next()", "[net][connection]")
+{
+	mock_ldap m;
+	m.serve({ step{}, step{} });// reads the search and the abandon, answers nothing
+	auto s = std::make_optional(m.run(m.conn.search_stream(people_search())));
+	REQUIRE(s->has_value());
+	auto next = (*s)->next();
+	run_on(m.ioc, m.conn.executor(), [&s] { s.reset(); });
+	auto r = m.run(std::move(next));
+	REQUIRE_FALSE(r.has_value());
+	CHECK(r.error().code == capy::cond::canceled);
+	CHECK(m.conn.outstanding_count() == 0);
+	drive_until(m.ioc, [&m] { return m.log.received.size() == 2; });
+	CHECK(m.log.received[1] == ldap::message{ 2, ldap::abandon_request{ 1 } });
+	CHECK(m.conn.is_open());
+}
+
+TEST_CASE("connection: a next() task never awaited does not keep or outlive its stream", "[net][connection]")
+{
+	mock_ldap m;
+	m.serve({ step{}, step{} });// reads the search and the abandon, answers nothing
+	auto s = std::make_optional(m.run(m.conn.search_stream(people_search())));
+	REQUIRE(s->has_value());
+	SECTION("the task destroyed first")
+	{
+		{
+			auto next = (*s)->next_item();
+		}
+		run_on(m.ioc, m.conn.executor(), [&s] { s.reset(); });
+	}
+	SECTION("the stream destroyed first")
+	{
+		auto next = std::make_optional((*s)->next());
+		run_on(m.ioc, m.conn.executor(), [&s] { s.reset(); });
+		next.reset();
+	}
 	CHECK(m.conn.outstanding_count() == 0);
 	drive_until(m.ioc, [&m] { return m.log.received.size() == 2; });
 	CHECK(m.log.received[1] == ldap::message{ 2, ldap::abandon_request{ 1 } });
