@@ -134,7 +134,7 @@ namespace detail {
 	  private:
 		const char *facade_;
 		boost::corosio::io_context ioc_{};
-		// thread_ precedes guard_ so the guard is released before ~jthread joins.
+		// Destroyed after guard_.
 		std::jthread thread_;
 		std::optional<boost::capy::work_guard<boost::corosio::io_context::executor_type>> guard_;
 		std::thread::id id_;

@@ -75,7 +75,9 @@ TEST_CASE("wipe_string zeroes a short string's bytes left by a move assignment",
 	std::string target = "previous";
 	target = std::move(source);
 	CHECK(target == "hunter2");
-	REQUIRE(object_bytes_contain(source, "unter2"));// NOLINT(bugprone-use-after-move): reads what the move left
+	if (!object_bytes_contain(source, "unter2")) {// NOLINT(bugprone-use-after-move): reads what the move left
+		SKIP("the move assignment cleared the moved-from bytes");
+	}
 	detail::wipe_string(source);
 	CHECK_FALSE(object_bytes_contain(source, "unter2"));
 }

@@ -21,7 +21,8 @@ inline void wipe_bytes(void *p, std::size_t n) noexcept
 // out of a short (SSO) string leaves behind.
 template<class CharT, class Traits, class Alloc> void wipe_string(std::basic_string<CharT, Traits, Alloc> &s) noexcept
 {
-	s.resize(s.capacity());// NOLINT(clang-analyzer-cplusplus.Move): wipes what a move left
+	s.clear();
+	s.resize(s.capacity());
 	wipe_bytes(s.data(), s.size() * sizeof(CharT));
 	s.clear();
 }
