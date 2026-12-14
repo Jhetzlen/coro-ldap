@@ -160,6 +160,19 @@ namespace detail {
 		}
 	}
 
+	// Wipes a string's whole buffer when destroyed.
+	class wipe_on_exit
+	{
+	  public:
+		explicit wipe_on_exit(std::string &s) noexcept : s_(&s) {}
+		wipe_on_exit(const wipe_on_exit &) = delete;
+		auto operator=(const wipe_on_exit &) -> wipe_on_exit & = delete;
+		~wipe_on_exit();
+
+	  private:
+		std::string *s_;
+	};
+
 	template<class Derived> class connection_api;
 	struct facade_access;
 }// namespace detail
@@ -339,8 +352,9 @@ namespace detail {
 		// reference to a lease.
 		[[nodiscard]] auto simple_bind(dn name, std::string password) -> result<typename chain_handle<Derived>::type>
 		{
-			return handle_after(self().call(
-			  [&](ldap::connection &c) { return bound(c.simple_bind(std::move(name), std::move(password))); }));
+			const detail::wipe_on_exit wipe(password);
+			return handle_after(
+			  self().call([&](ldap::connection &c) { return bound(c.simple_bind(std::move(name), password)); }));
 		}
 		// `mechanism` is used on the I/O thread while the call runs.
 		[[nodiscard]] auto sasl_bind(sasl_mechanism &mechanism, dn name = {})

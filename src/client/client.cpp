@@ -10,6 +10,7 @@
 #include "../scope_util.hpp"
 #include "../strand_util.hpp"
 #include "../test_access.hpp"
+#include "../wipe_util.hpp"
 #include "backoff.hpp"
 #include "lease_retry.hpp"
 
@@ -69,8 +70,8 @@ namespace {
 
 auto simple_bind_setup(dn name, std::string password) -> session_setup
 {
-	return [name = std::move(name), password = std::move(password)](
-			 connection &c) -> capy::task<result<void>> { return setup_done(c.simple_bind(name, password)); };
+	return [name = std::move(name), password = detail::secret_string{ password }](
+			 connection &c) -> capy::task<result<void>> { return setup_done(c.simple_bind(name, password.text)); };
 }
 
 auto sasl_bind_setup(sasl_mechanism_factory factory, dn name) -> session_setup

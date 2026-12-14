@@ -100,21 +100,20 @@ namespace {
 		co_return result<void>{};
 	}
 
-	auto simple_bind_impl(core_ref self, dn name, std::string password) -> capy::task<result<void>>
+	auto simple_bind_impl(core_ref self, dn name, detail::secret_string password) -> capy::task<result<void>>
 	{
-		const detail::scope_exit wipe{ [&password] noexcept { detail::wipe_string(password); } };
 		std::string context = op_context("bind", name);
 		if (!self) {
 			co_return std::unexpected(no_connection(context));
 		}
-		if (!name.empty() && password.empty()) {
+		if (!name.empty() && password.text.empty()) {
 			co_return fail(client_errc::unauthenticated_bind, context + ": empty password (RFC 4513 section 5.1.2)");
 		}
 		if (auto b = co_await connection::core::begin_bind(self, context); !b) {
 			co_return std::unexpected(std::move(b.error()));
 		}
 		connection::core::bind_scope exchange{ self };
-		co_return exchange.end(co_await simple_bind_exchange(self, name, password, std::move(context)));
+		co_return exchange.end(co_await simple_bind_exchange(self, name, password.text, std::move(context)));
 	}
 
 	auto sasl_bind_exchange(core_ref self, sasl_mechanism &mechanism, const dn &name, std::string context)
@@ -221,7 +220,7 @@ auto connection::simple_bind(dn name, std::string password) -> capy::task<result
 {
 	const core_ref self(core_);
 	return returning_handle(
-	  self, detail::on_strand(self, simple_bind_impl(self, std::move(name), std::move(password))));
+	  self, detail::on_strand(self, simple_bind_impl(self, std::move(name), detail::secret_string{ password })));
 }
 
 auto connection::sasl_bind(sasl_mechanism &mechanism, dn name) -> capy::task<result<connection>>

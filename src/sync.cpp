@@ -3,6 +3,7 @@
 
 #include "connection/search.hpp"
 #include "strand_util.hpp"
+#include "wipe_util.hpp"
 
 #include <boost/capy/when_any.hpp>
 #include <boost/corosio/delay.hpp>
@@ -186,6 +187,8 @@ auto search_stream::controls() const -> std::pmr::vector<control>
 // ---------------------------------------------------------------- connection
 
 namespace detail {
+
+	wipe_on_exit::~wipe_on_exit() { ldap::detail::wipe_string(*s_); }
 
 	connection_core::~connection_core()
 	{

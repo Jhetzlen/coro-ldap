@@ -33,4 +33,17 @@ template<class T, class Alloc> void wipe_vector(std::vector<T, Alloc> &v) noexce
 	v.clear();
 }
 
+// A string wiped on destruction; built by copying a string it then wipes.
+struct secret_string
+{
+	std::string text;
+
+	explicit secret_string(std::string &from) : text(from) { wipe_string(from); }
+	secret_string(const secret_string &) = default;
+	secret_string(secret_string &&other) noexcept : text(other.text) { wipe_string(other.text); }
+	auto operator=(const secret_string &) -> secret_string & = delete;
+	auto operator=(secret_string &&) -> secret_string & = delete;
+	~secret_string() { wipe_string(text); }
+};
+
 }// namespace jhetz::ldap::detail

@@ -425,8 +425,10 @@ struct sasl_scram_sha256::impl
 };
 
 sasl_scram_sha256::sasl_scram_sha256(std::string username, std::string password, std::string authz_id)
-  : sasl_scram_sha256(std::move(username), std::move(password), sasl_scram_options{ .authz_id = std::move(authz_id) })
-{}
+  : sasl_scram_sha256(std::move(username), password, sasl_scram_options{ .authz_id = std::move(authz_id) })
+{
+	wipe_string(password);
+}
 
 sasl_scram_sha256::sasl_scram_sha256(std::string username, std::string password, sasl_scram_options options)
   : impl_(std::make_unique<impl>())
@@ -441,8 +443,9 @@ sasl_scram_sha256::sasl_scram_sha256(std::string username,
   std::string password,
   sasl_scram_options options,
   std::string fixed_nonce)
-  : sasl_scram_sha256(std::move(username), std::move(password), std::move(options))
+  : sasl_scram_sha256(std::move(username), password, std::move(options))
 {
+	wipe_string(password);
 	impl_->fixed_nonce_ = std::move(fixed_nonce);
 }
 

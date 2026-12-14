@@ -3031,11 +3031,15 @@ lose the connection along with the error.
   value, and a `std::pmr::vector` of them leaves each member on the
   resource it was built with. String parameters of a coroutine (task) are taken by value,
   so the frame owns them (`end_transaction(std::string identifier)`),
-  except internal coroutines that already borrow their awaiting frame's
-  state by reference and are always awaited immediately: they borrow the
-  string too (`next_response`, with its `pending_op &`, borrows its
-  context; `simple_bind_exchange` borrows the password that
-  `simple_bind_impl` owns and wipes, so no unwiped copy is left).
+  except internal coroutines that already borrow, by reference, state
+  their caller keeps alive and are always awaited immediately: they
+  borrow the string too (`next_response`, with its `pending_op &`,
+  borrows its context; `simple_bind_exchange` borrows the password that
+  `simple_bind_impl` owns). A password parameter is handed on by copy and
+  then wiped, never moved (`detail::secret_string` copies and wipes its
+  source and wipes itself when destroyed), so no unwiped copy is left: a
+  move leaves a short (SSO) password's bytes after the first in the
+  moved-from string.
 
 **`std::pmr` (implemented, step 4b).**
 - Rule: an object decoded into a caller-supplied arena must not outlive it.

@@ -452,8 +452,9 @@ sasl_ntlm::sasl_ntlm(std::string username,
   std::string password,
   sasl_ntlm_options options,
   const std::array<unsigned char, challenge_size> &client_challenge)
-  : sasl_ntlm(std::move(username), std::move(password), std::move(options))
+  : sasl_ntlm(std::move(username), password, std::move(options))
 {
+	wipe_string(password);
 	impl_->fixed_client_challenge_ = client_challenge;
 }
 
