@@ -1591,7 +1591,7 @@ itself needs only ICU.
   done or in progress), is no longer handed out and closes once its last
   lease returns, and does not count against `max_connections` meanwhile.
   `client_observer` hooks (`on_connect`, `on_disconnect` with a
-  `disconnect_reason`, `on_retry`, `on_probe`, `on_acquire_wait`) do
+  `disconnect_reason`, `on_retry`, `on_probe`, `on_acquire_wait`) are `noexcept`, do
   nothing by default, and none runs after `close()`. `close()`,
   `connection_count()`. Read forwarders `search(params, mr)`,
   `search_stream(params, mr)` and `compare(params)` (`->

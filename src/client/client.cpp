@@ -500,16 +500,17 @@ namespace detail {
 		// connections.
 		void prune(clock::time_point now) noexcept
 		{
-			const auto all = conns;// remove() changes `conns`
-			for (const auto &c : all) {
+			for (std::size_t i = 0; i < conns.size();) {
+				const auto c = conns[i];// remove() erases it from `conns`
 				if (!c->retired) {
 					if (const auto why = retire_reason(*c, now); why) {
 						retire(c, *why);
-						continue;
 					}
-				}
-				if (c->retired && c->leases == 0) {
+				} else if (c->leases == 0) {
 					remove(c, *c->retired);
+				}
+				if (i < conns.size() && conns[i] == c) {
+					++i;
 				}
 			}
 		}
