@@ -92,6 +92,20 @@ TEST_CASE("change_password: RFC 3062 password modify, no root DSE read", "[net][
 	CHECK(m.log.received[1] == password_modify_request(2, reset_value));
 }
 
+TEST_CASE("change_password: on a connection copy gone before the task runs", "[net][password]")
+{
+	mock_ldap m;
+	m.serve({ answer({ extended_ok(1) }) });
+	auto t = [&m] {
+		ldap::connection tmp = m.conn;
+		return ldap::change_password(tmp, jdoe, std::string(old_pw), std::string(new_pw));
+	}();
+	CHECK(m.run(std::move(t)).has_value());
+	m.check_server();
+	REQUIRE(m.log.received.size() == 1);
+	CHECK(m.log.received[0] == password_modify_request(1, change_value));
+}
+
 TEST_CASE("change_password: the bound user's own, no userIdentity", "[net][password]")
 {
 	mock_ldap m;

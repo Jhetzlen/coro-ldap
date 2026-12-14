@@ -869,7 +869,8 @@ itself needs only ICU.
   connection's `operation_timeout`; a connector ignoring the stop token is
   bounded only by itself, and its connection is then not used. The
   connector's connections must belong to the origin's executor and
-  outlive the task; the task holds a copy of the origin.
+  outlive the task; the task holds a copy of the origin (the session
+  stays open while it runs).
 - `jhetz/ldap/extended_operations.hpp`: the standard
   extended operations as free functions over `ldap::extended_directory`
   (anything with `connection`'s `extended()`: `connection`, `client`),
@@ -1570,17 +1571,18 @@ itself needs only ICU.
   set, and `client_errc::not_connected` once `close()` was called or on a
   moved-from client; `acquire_exclusive()` fails the same way. The task
   does not refer to the client, which may be moved or destroyed while it
-  runs (destroying it fails the task with `not_connected`). The free `chase_search` and `chase_compare` take a `connection` (a
-  lease's too, copied), `make_same_policy_connector` and
-  `ad::change_password` / `reset_password` a `connection &`. `servers` (checked with `url::check_server()` when the
-  client is built: an empty list or a refused entry fails every
-  `acquire()` with `invalid_url`), then the text URLs of `server_urls`
-  (`{.server_urls = {"ldaps://ldap1.example.org", ...}}`, parsed with
-  `url::parse_server()` when the client is built, an unparsable one
-  failing every `acquire()` the same way, its context naming
-  `server_urls[i]` and the text) fail over in priority order with a per-server
-  jittered exponential backoff (`backoff_options{initial, max,
-  multiplier, auth_failure_min}`), and an idle connection to a
+  runs (destroying it fails the task with `not_connected`). The free
+  `chase_search`, `chase_compare` and `ad::change_password` /
+  `reset_password` take a `connection` (a lease's too, copied),
+  `make_same_policy_connector` a `connection &`. `servers` (checked with
+  `url::check_server()` when the client is built: an empty list or a
+  refused entry fails every `acquire()` with `invalid_url`), then the text
+  URLs of `server_urls` (`{.server_urls = {"ldaps://ldap1.example.org",
+  ...}}`, parsed with `url::parse_server()` when the client is built, an
+  unparsable one failing every `acquire()` the same way, its context
+  naming `server_urls[i]` and the text) fail over in priority order with
+  a per-server jittered exponential backoff (`backoff_options{initial,
+  max, multiplier, auth_failure_min}`), and an idle connection to a
   lower-priority server goes back to the primary after `failback_after`.
   `session_setup` (`simple_bind_setup(dn, password)`,
   `sasl_bind_setup(factory, dn)`, `no_bind_setup()` (does nothing: the
@@ -1739,7 +1741,7 @@ package component `ad`:
 
 - `jhetz/ldap/ad/password.hpp` (`jhetz::ldap_ad`): `ad::change_password(c,
   user, old, new)` (a user's own) and `ad::reset_password(c, user, new)`
-  (an administrator's), with `c` a `connection &` or a `client &` and the
+  (an administrator's), with `c` a `connection` or a `client &` and the
   passwords `std::string_view`s, read before the call returns. One
   ModifyRequest of `user`'s `unicodePwd`, deleting the old value and
   adding the new one for a change, replacing it for a reset: what AD DS,
@@ -1757,8 +1759,8 @@ package component `ad`:
   `error::diagnostic_message` keeps the server's text. The `client &` overloads
   run on a shared lease and retry once after `client_errc::not_sent`, as
   the client's write forwarders do (the connection that failed is closed,
-  so the retry gets another). The connection must outlive the task; the
-  `client &` tasks, like `client::acquire()`'s, do not refer to the
+  so the retry gets another). The `connection` tasks hold a copy of `c`;
+  the `client &` tasks, like `client::acquire()`'s, do not refer to the
   client.
 - `jhetz/ldap/ad/ranged_values.hpp` (`jhetz::ldap_ad`):
   `ad::read_all_values(c, object, attribute, options = {}, mr)`, every

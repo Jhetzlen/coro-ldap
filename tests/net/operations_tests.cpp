@@ -315,6 +315,21 @@ TEST_CASE("operations: extended operations and who am I", "[net][operations]")
 	CHECK(m.log.received[1] == ldap::message{ 2, ldap::extended_request{ ldap::who_am_i_oid } });
 }
 
+TEST_CASE("operations: who am I on a connection copy gone before the task runs", "[net][operations]")
+{
+	mock_ldap m;
+	m.serve({ answer({ ldap::message{
+	  1, ldap::extended_response{ ldap::ldap_result{ 0 }, std::nullopt, "dn:cn=admin,dc=example,dc=org" } } }) });
+	auto t = [&m] {
+		ldap::connection tmp = m.conn;
+		return ldap::who_am_i(tmp);
+	}();
+	auto me = m.run(std::move(t));
+	REQUIRE(me.has_value());
+	CHECK(*me == "dn:cn=admin,dc=example,dc=org");
+	m.check_server();
+}
+
 // The authzId is an LDAPString (RFC 4532 section 2.2): UTF-8, checked as
 // a mapped string value is; the connection stays usable.
 TEST_CASE("operations: who am I with an authzId that is not UTF-8", "[net][operations]")

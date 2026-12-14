@@ -224,6 +224,27 @@ TEST_CASE("ad::change_password: over ldaps://, unicodePwd modifies", "[net][pass
 	check_reset_shape(f.log.received[1]);
 }
 
+TEST_CASE("ad::change_password: on a connection copy gone before the task runs", "[net][password][ad]")
+{
+	tls_mock f({}, { answer({ modify_result(1) }), answer({ modify_result(2) }) });
+	REQUIRE(f.connect({}, "ldaps").has_value());
+	auto change = [&f] {
+		ldap::connection tmp = f.conn;
+		return ldap::ad::change_password(tmp, jdoe, old_pw, new_pw);
+	}();
+	CHECK(f.run(std::move(change)).has_value());
+	auto reset = [&f] {
+		ldap::connection tmp = f.conn;
+		return ldap::ad::reset_password(tmp, jdoe, new_pw);
+	}();
+	CHECK(f.run(std::move(reset)).has_value());
+	f.check_server();
+
+	REQUIRE(f.log.received.size() == 2);
+	check_change_shape(f.log.received[0]);
+	check_reset_shape(f.log.received[1]);
+}
+
 TEST_CASE("ad::change_password: without TLS, refused before sending", "[net][password][ad]")
 {
 	mock_ldap m;
