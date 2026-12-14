@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <memory>
 #include <memory_resource>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -213,7 +214,7 @@ namespace {
 		std::string host;
 		std::uint16_t port;
 		std::size_t identity;
-		std::unique_ptr<connection> conn;
+		connection conn;
 	};
 
 	struct connector_state
@@ -223,17 +224,18 @@ namespace {
 		connection_options options;
 		detail::referral_chooser choose;
 		std::vector<pooled> connections{};
+		std::mutex mutex{};
 	};
 
 	auto connect_to(std::shared_ptr<connector_state> st, url target, std::size_t depth)
-	  -> capy::task<result<connection *>>
+	  -> capy::task<result<connection>>
 	{
 		if (!usable_host(target)) {
-			co_return nullptr;
+			co_return connection{};
 		}
 		auto chosen = st->choose(target, depth);
 		if (!chosen) {
-			co_return nullptr;
+			co_return connection{};
 		}
 		// The chooser may have stopped the chase: contact nothing then.
 		// NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Branch): false positive
@@ -242,7 +244,7 @@ namespace {
 		}
 		auto plan = detail::referral_plan(target, st->origin_protected, st->options, *chosen);
 		if (!plan) {
-			co_return nullptr;
+			co_return connection{};
 		}
 		const url &server = plan->server;
 		// The plan's host converts: usable_host checked.
@@ -251,27 +253,30 @@ namespace {
 			return p.scheme == server.scheme() && p.host == host && p.port == server.port_or_default()
 				   && p.identity == chosen->identity;
 		};
-		std::erase_if(st->connections, [](const pooled &p) { return !p.conn->is_open(); });
-		if (const auto it = std::ranges::find_if(st->connections, same); it != st->connections.end()) {
-			co_return it->conn.get();
+		{
+			const std::scoped_lock lock(st->mutex);
+			std::erase_if(st->connections, [](const pooled &p) { return !p.conn.is_open(); });
+			if (const auto it = std::ranges::find_if(st->connections, same); it != st->connections.end()) {
+				co_return it->conn;
+			}
 		}
 		auto c = co_await ldap::connect(*st->ioc, server, std::move(plan->options));
 		if (!c) {
 			co_return std::unexpected(std::move(c.error()));
 		}
-		auto conn = std::make_unique<connection>(std::move(*c));
+		connection conn = std::move(*c);
 		if (chosen->setup) {
-			if (auto s = co_await chosen->setup(*conn); !s) {
+			if (auto s = co_await chosen->setup(conn); !s) {
 				co_return std::unexpected(std::move(s.error()));
 			}
 		}
-		connection *out = conn.get();
+		const std::scoped_lock lock(st->mutex);
 		st->connections.push_back({ .scheme = server.scheme(),
 		  .host = host,
 		  .port = server.port_or_default(),
 		  .identity = chosen->identity,
-		  .conn = std::move(conn) });
-		co_return out;
+		  .conn = conn });
+		co_return conn;
 	}
 
 }// namespace
@@ -310,10 +315,7 @@ namespace detail {
 	  connection_options options,
 	  referral_chooser choose) -> referral_connector
 	{
-		auto st = std::make_shared<connector_state>(connector_state{ .ioc = &ioc,
-		  .origin_protected = origin_protected,
-		  .options = std::move(options),
-		  .choose = std::move(choose) });
+		auto st = std::make_shared<connector_state>(&ioc, origin_protected, std::move(options), std::move(choose));
 		return [st = std::move(st)](const url &target, std::size_t depth) { return connect_to(st, target, depth); };
 	}
 

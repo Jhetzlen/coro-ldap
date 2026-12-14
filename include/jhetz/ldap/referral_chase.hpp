@@ -23,8 +23,8 @@
 
 namespace jhetz::ldap {
 
-// Gives the connection a referred request goes to; null skips the URI.
-using referral_connector = std::function<boost::capy::task<result<connection *>>(const url &target, std::size_t depth)>;
+// Gives the connection a referred request goes to; an empty one skips the URI.
+using referral_connector = std::function<boost::capy::task<result<connection>>(const url &target, std::size_t depth)>;
 
 // connection::search, chasing referral results and continuation references;
 // entries are allocated from `mr`.

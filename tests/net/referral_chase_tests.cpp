@@ -130,7 +130,7 @@ struct world
 		spawn(ioc, serve_script(s.server_end(), std::move(script), s.log), s.done);
 	}
 
-	auto lookup(std::string host, std::size_t depth) -> capy::task<ldap::result<ldap::connection *>>
+	auto lookup(std::string host, std::size_t depth) -> capy::task<ldap::result<ldap::connection>>
 	{
 		asked.emplace_back(host, depth);
 		if (on_ask) {
@@ -145,9 +145,9 @@ struct world
 		}
 		const auto it = servers.find(host);
 		if (it == servers.end() || std::ranges::find(refused, host) != refused.end()) {
-			co_return nullptr;
+			co_return ldap::connection{};
 		}
-		co_return &it->second->conn;
+		co_return it->second->conn;
 	}
 
 	auto connector() -> ldap::referral_connector

@@ -811,8 +811,8 @@ itself needs only ICU.
   the search, then follows a referral result and the continuation
   references (RFC 4511 sections 4.1.10, 4.5.3) through `connector`, a
   `referral_connector` (`std::function` returning
-  `task<result<connection *>>` for a URL and its depth; null skips it), which
-  decides which servers may be contacted and how their connections are
+  `task<result<connection>>` for a URL and its depth; an empty connection
+  skips it), which decides which servers may be contacted and how their connections are
   bound. It returns a `search_result` (`entries, references, result_code,
   matched_dn, diagnostic_message, controls, referrals, unlisted`, and
   `is_complete()`; the done fields are the origin's search's, or the referral

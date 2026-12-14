@@ -234,8 +234,8 @@ namespace {
 	auto canceled() -> error { return make_error(capy::error::canceled, "referral chase"); }
 
 	// The connector's answer as a capy::results, for corosio::timeout.
-	auto as_results(capy::task<result<connection *>> asked)
-	  -> capy::task<capy::results<std::optional<result<connection *>>>>
+	auto as_results(capy::task<result<connection>> asked)
+	  -> capy::task<capy::results<std::optional<result<connection>>>>
 	{
 		auto c = co_await std::move(asked);
 		std::error_code ec;
@@ -247,7 +247,7 @@ namespace {
 
 	// Asks the connector for `server`'s connection, cancelled when the
 	// chase's budget is spent (then a timeout error).
-	auto ask(const chase_state &st, const url &server, std::size_t depth) -> capy::task<result<connection *>>
+	auto ask(const chase_state &st, const url &server, std::size_t depth) -> capy::task<result<connection>>
 	{
 		auto [ec, c] = co_await net::detail::bounded(as_results(st.connector(server, depth)), st.deadline);
 		if (c) {
@@ -330,7 +330,7 @@ namespace {
 				break;
 			}
 			++st.targets;
-			connection *target = nullptr;
+			connection target;
 			if (st.connector) {
 				auto c = co_await ask(st, p->server, depth);
 				if (!c) {
@@ -341,9 +341,9 @@ namespace {
 					st.record(uri, kind, depth, referral_outcome::failed, std::move(c.error()));
 					continue;
 				}
-				target = *c;
+				target = std::move(*c);
 			}
-			if (target == nullptr) {
+			if (connection::core::of(target) == nullptr) {
 				st.record(uri, kind, depth, referral_outcome::refused);
 				continue;
 			}
@@ -356,7 +356,7 @@ namespace {
 				p->request.timeout = *left;
 			}
 			st.visited.push_back(std::move(p->key));
-			auto v = co_await op(*target, p->request);
+			auto v = co_await op(target, p->request);
 			if (v) {
 				st.record(uri, kind, depth, referral_outcome::followed);
 				out.target =

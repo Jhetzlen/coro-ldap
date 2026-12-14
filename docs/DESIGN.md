@@ -1299,9 +1299,9 @@ Referral chasing is opt-in, in three layers:
   ignored.
 - `chase_search` / `chase_compare` (`referral_chase.hpp`, `jhetz::ldap`)
   run the operation on a connection and follow what it returned through a
-  caller-supplied `referral_connector` (URL and depth to `connection *`;
-  null skips): the library never decides on its own whom to trust or which
-  credentials to present. One reference's URIs are alternatives (RFC
+  caller-supplied `referral_connector` (URL and depth to a `connection`;
+  an empty one skips): the library never decides on its own whom to trust
+  or which credentials to present. One reference's URIs are alternatives (RFC
   4511: "any supported URI may be used"), tried in order until one is
   followed. A referral result is chased depth first, with fallback to the
   next alternative; continuation references breadth first and
