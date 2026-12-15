@@ -128,10 +128,25 @@ namespace detail {
 		explicit message_queue(std::pmr::memory_resource *mr) noexcept : mr_(mr) {}
 
 		[[nodiscard]] auto empty() const noexcept -> bool { return !head_; }
-		[[nodiscard]] auto front() noexcept -> message & { return *head_; }
-		[[nodiscard]] auto front() const noexcept -> const message & { return *head_; }
+		[[nodiscard]] auto front() noexcept -> message &
+		{
+			if (!head_) {
+				std::unreachable();// callers check empty() first
+			}
+			return *head_;
+		}
+		[[nodiscard]] auto front() const noexcept -> const message &
+		{
+			if (!head_) {
+				std::unreachable();// callers check empty() first
+			}
+			return *head_;
+		}
 		[[nodiscard]] auto back() const noexcept -> const message &
 		{
+			if (!head_) {
+				std::unreachable();// callers check empty() first
+			}
 			return rest_ && !rest_->empty() ? rest_->back() : *head_;
 		}
 		// `m` is on the queue's resource: moved in, never copied.
@@ -149,6 +164,9 @@ namespace detail {
 		void pop_front()
 		{
 			if (rest_ && !rest_->empty()) {
+				if (!head_) {
+					std::unreachable();// rest_ is filled only behind head_
+				}
 				*head_ = std::move(rest_->front());
 				rest_->pop_front();
 			} else {

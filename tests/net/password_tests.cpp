@@ -205,7 +205,8 @@ TEST_CASE("passwords: the connection wipes its copies before freeing them", "[ne
 			auto change = ldap::mod::replace("userPassword", {});
 			change.modification.values.emplace_back(secret);
 			p.changes.push_back(std::move(change));
-			CHECK(m.run(m.conn.modify(std::move(p))).has_value());
+			auto modified = m.run(m.conn.modify(std::move(p)));
+			CHECK(modified.has_value());
 		}
 		SECTION("an AddRequest")
 		{
@@ -214,7 +215,8 @@ TEST_CASE("passwords: the connection wipes its copies before freeing them", "[ne
 			ldap::partial_attribute password("userPassword", {});
 			password.values.emplace_back(secret);
 			p.attributes.push_back(std::move(password));
-			CHECK(m.run(m.conn.add(std::move(p))).has_value());
+			auto added = m.run(m.conn.add(std::move(p)));
+			CHECK(added.has_value());
 		}
 		m.check_server();
 	}

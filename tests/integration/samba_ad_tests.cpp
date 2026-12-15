@@ -626,6 +626,7 @@ class recording_relay
 	{
 		std::array<char, 1 << 16> buf{};
 		while (true) {
+			// NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Branch): false positive, the promise is not modelled
 			auto [ec, n] = co_await from.read_some(capy::mutable_buffer(buf.data(), buf.size()));
 			if (ec || n == 0) {
 				break;

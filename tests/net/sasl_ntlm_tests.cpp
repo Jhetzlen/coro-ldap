@@ -255,6 +255,7 @@ TEST_CASE("ntlm: the channel bindings hash", "[sasl][ntlm]")
 	// before it, as impacket and Windows flatten the struct; Python's
 	// hashlib: md5(Z(16) || pack("<I", 69) || "tls-server-end-point:" || h).
 	std::vector<std::byte> h384;
+	h384.reserve(48);
 	for (unsigned i = 0; i < 48; ++i) {
 		h384.push_back(static_cast<std::byte>(i));
 	}
@@ -642,7 +643,7 @@ TEST_CASE("ntlm: input checks", "[sasl][ntlm]")
 		REQUIRE_FALSE(r.has_value());
 		CHECK(r.error().code == ldap::client_errc::encode_error);
 		CHECK(r.error().code == ldap::cond::invalid_input);
-		return std::string(r.error().context);
+		return r.error().context;
 	};
 	ldap::sasl_ntlm empty("", "secret", plain);
 	CHECK(start_error(empty) == "empty user name");
@@ -668,7 +669,7 @@ TEST_CASE("ntlm: input checks", "[sasl][ntlm]")
 		auto r = ntowfv2("secret", user, domain);
 		REQUIRE_FALSE(r.has_value());
 		CHECK(r.error().code == ldap::client_errc::encode_error);
-		return std::string(r.error().context);
+		return r.error().context;
 	};
 	CHECK(ntowfv2_error("j\xFF", "CORP") == "the user name is not valid UTF-8");
 	CHECK(ntowfv2_error("jdoe", "C\xC3") == "the domain is not valid UTF-8");

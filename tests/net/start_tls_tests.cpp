@@ -280,6 +280,7 @@ namespace {
 auto first_byte(corosio::tcp_socket &peer) -> capy::task<int>
 {
 	unsigned char byte = 0;
+	// NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Branch): false positive, the promise is not modelled
 	auto [ec, n] = co_await peer.read_some(capy::mutable_buffer(&byte, 1));
 	co_return (ec || n != 1) ? -1 : byte;
 }
