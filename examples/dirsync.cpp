@@ -16,6 +16,8 @@
 
 namespace ldap = jhetz::ldap;
 
+constexpr auto poll_interval = std::chrono::seconds(30);
+
 auto example(boost::corosio::io_context &ioc, std::string text) -> boost::capy::task<int>
 {
 	auto c = co_await ldap::connect(ioc, text);
@@ -45,8 +47,7 @@ auto example(boost::corosio::io_context &ioc, std::string text) -> boost::capy::
 		}
 		options.cookie = std::move(changes->cookie);
 		std::ofstream("dirsync.cookie", std::ios::binary) << options.cookie;
-	} while ((co_await boost::capy::when_any(stop.wait(), boost::corosio::delay(std::chrono::seconds(30)))).index()
-			 != signalled);
+	} while ((co_await boost::capy::when_any(stop.wait(), boost::corosio::delay(poll_interval))).index() != signalled);
 	std::cout << "stopped\n";
 	co_return 0;
 }

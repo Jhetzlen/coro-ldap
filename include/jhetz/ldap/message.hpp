@@ -268,7 +268,7 @@ struct bind_response
 
 	bind_response() = default;
 	explicit bind_response(const allocator_type &alloc) : result(alloc) {}
-	explicit bind_response(const ldap_result &result_) : result(result_) {}
+	explicit bind_response(ldap_result result_) : result(std::move(result_)) {}
 	bind_response(const ldap_result &result_, const allocator_type &alloc) : result(result_, alloc) {}
 	bind_response(const ldap_result &result_,
 	  std::optional<std::string_view> server_sasl_creds_,
@@ -524,7 +524,7 @@ struct extended_response
 
 	extended_response() = default;
 	explicit extended_response(const allocator_type &alloc) : result(alloc) {}
-	explicit extended_response(const ldap_result &result_) : result(result_) {}
+	explicit extended_response(ldap_result result_) : result(std::move(result_)) {}
 	extended_response(const ldap_result &result_, const allocator_type &alloc) : result(result_, alloc) {}
 	extended_response(const ldap_result &result_,
 	  std::optional<std::string_view> response_name_,

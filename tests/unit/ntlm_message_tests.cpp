@@ -59,7 +59,7 @@ auto parse_error(std::string_view message) -> std::string
 	auto r = detail::parse_ntlm_challenge(message);
 	REQUIRE_FALSE(r.has_value());
 	CHECK(r.error().code == ldap::client_errc::decode_error);
-	return std::string(r.error().context);
+	return r.error().context;
 }
 
 // A CHALLENGE_MESSAGE whose TargetInfo field holds `info` exactly (no

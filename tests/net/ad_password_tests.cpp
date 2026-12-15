@@ -277,6 +277,7 @@ auto raw_bytes(corosio::tcp_socket &peer, std::size_t limit = 0) -> capy::task<s
 	std::string out;
 	char buf[4096];
 	while (true) {
+		// NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Branch): false positive, the promise is not modelled
 		auto [ec, n] = co_await peer.read_some(capy::mutable_buffer(buf, sizeof buf));
 		out.append(buf, n);
 		if (ec || n == 0 || (limit != 0 && out.size() >= limit)) {

@@ -155,6 +155,7 @@ namespace detail {
 		wipe_string(password);
 	}
 
+	// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): principal, then password
 	auto make_sspi_identity(std::string_view principal, std::string_view password) -> result<sspi_identity>
 	{
 		std::string_view user = principal;
@@ -191,7 +192,7 @@ namespace detail {
 	auto sspi_target_name(std::string_view target) -> result<std::u16string>
 	{
 		std::string name(target);
-		if (name.find('/') == std::string::npos) {
+		if (!name.contains('/')) {
 			if (const auto at = name.find('@'); at != std::string::npos) {
 				name[at] = '/';
 			}
@@ -498,8 +499,9 @@ struct sasl_gssapi::state
 sasl_gssapi::sasl_gssapi(sasl_gssapi_options options) : options_(std::move(options)), state_(std::make_shared<state>())
 {}
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): principal, then password
 sasl_gssapi::sasl_gssapi(std::string principal, std::string password, sasl_gssapi_options options)
-  : options_(std::move(options)), password_(password), state_(std::make_shared<state>())
+  : options_(std::move(options)), password_(std::move(password)), state_(std::make_shared<state>())
 {
 	detail::wipe_string(password);
 	options_.principal = std::move(principal);
@@ -508,8 +510,8 @@ sasl_gssapi::sasl_gssapi(std::string principal, std::string password, sasl_gssap
 sasl_gssapi::~sasl_gssapi() { detail::wipe_string(password_); }
 
 sasl_gssapi::sasl_gssapi(sasl_gssapi &&other) noexcept
-  : options_(std::move(other.options_)), password_(other.password_), host_(std::move(other.host_)), tls_(other.tls_),
-	bindings_(std::move(other.bindings_)), binding_error_(std::move(other.binding_error_)),
+  : options_(std::move(other.options_)), password_(std::move(other.password_)), host_(std::move(other.host_)),
+	tls_(other.tls_), bindings_(std::move(other.bindings_)), binding_error_(std::move(other.binding_error_)),
 	state_(std::move(other.state_))
 {
 	detail::wipe_string(other.password_);

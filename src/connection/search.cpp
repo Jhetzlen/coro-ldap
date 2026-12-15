@@ -34,7 +34,7 @@ using detail::start_search;
 
 namespace {
 
-	auto new_state(connection::core &c, std::pmr::memory_resource *entries, std::string context)
+	auto new_state(connection::core &c, std::pmr::memory_resource *entries, std::string &&context)
 	  -> search_stream::state *
 	{
 		std::pmr::polymorphic_allocator<> alloc(c.mr());
