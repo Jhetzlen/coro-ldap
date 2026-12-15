@@ -522,7 +522,7 @@ auto sasl_gssapi::operator=(sasl_gssapi &&other) noexcept -> sasl_gssapi &
 	if (this != &other) {
 		options_ = std::move(other.options_);
 		detail::wipe_string(password_);
-		password_ = other.password_;
+		password_ = std::move(other.password_);
 		detail::wipe_string(other.password_);
 		host_ = std::move(other.host_);
 		tls_ = other.tls_;
