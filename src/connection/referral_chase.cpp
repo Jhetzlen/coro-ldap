@@ -102,8 +102,7 @@ namespace {
 		std::pmr::vector<control> controls{};
 	};
 
-	auto run_search_here(connection &c, search_params p, std::pmr::memory_resource *mr)
-	  -> capy::task<result<search_run>>
+	auto run_search_here(connection c, search_params p, std::pmr::memory_resource *mr) -> capy::task<result<search_run>>
 	{
 		auto s = co_await c.search_stream(std::move(p), mr);
 		if (!s) {
@@ -130,7 +129,8 @@ namespace {
 
 	// On the connection's strand: the search_stream ends there, before the
 	// result is delivered.
-	auto run_search(connection &c, search_params p, std::pmr::memory_resource *mr) -> capy::task<result<search_run>>
+	auto run_search(const connection &c, search_params p, std::pmr::memory_resource *mr)
+	  -> capy::task<result<search_run>>
 	{
 		const detail::core_ref self(connection::core::of(c));
 		return detail::on_strand(self, run_search_here(c, std::move(p), mr));
@@ -560,7 +560,7 @@ namespace {
 
 namespace detail {
 
-	auto chase_search(connection &origin,
+	auto chase_search(connection origin,
 	  search_params request,
 	  referral_connector connector,
 	  referral_limits policy,
@@ -611,7 +611,7 @@ namespace detail {
 		co_return { .value = std::move(out) };
 	}
 
-	auto chase_compare(connection &origin,
+	auto chase_compare(connection origin,
 	  compare_params request,
 	  referral_connector connector,
 	  referral_limits policy,
@@ -632,20 +632,20 @@ namespace detail {
 
 }// namespace detail
 
-auto chase_search(connection &origin,
+auto chase_search(connection origin,
   search_params request,
   referral_connector connector,
   referral_limits policy,
   std::pmr::memory_resource *mr) -> capy::task<result<search_result>>
 {
-	auto r = co_await detail::chase_search(origin, std::move(request), std::move(connector), policy, mr, {});
+	auto r = co_await detail::chase_search(std::move(origin), std::move(request), std::move(connector), policy, mr, {});
 	co_return std::move(r.value);
 }
 
-auto chase_compare(connection &origin, compare_params request, referral_connector connector, referral_limits policy)
+auto chase_compare(connection origin, compare_params request, referral_connector connector, referral_limits policy)
   -> capy::task<result<compare_result>>
 {
-	auto r = co_await detail::chase_compare(origin, std::move(request), std::move(connector), policy, {});
+	auto r = co_await detail::chase_compare(std::move(origin), std::move(request), std::move(connector), policy, {});
 	co_return std::move(r.value);
 }
 

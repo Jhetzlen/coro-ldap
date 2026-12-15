@@ -200,4 +200,25 @@ auto detail::set_password_result(result<extended_result> r, std::string_view con
 	return {};
 }
 
+auto detail::who_am_i_reply(extended_task pending) -> boost::capy::task<result<std::string>>
+{
+	co_return who_am_i_result(co_await std::move(pending));
+}
+
+auto detail::password_modify_reply(extended_task pending, std::string context)
+  -> boost::capy::task<result<std::optional<std::string>>>
+{
+	co_return password_modify_result(co_await std::move(pending), context);
+}
+
+auto detail::set_password_reply(extended_task pending, std::string context) -> boost::capy::task<result<void>>
+{
+	co_return set_password_result(co_await std::move(pending), context);
+}
+
+auto detail::set_password_failed(error e) -> boost::capy::task<result<void>>
+{
+	co_return std::unexpected(std::move(e));
+}
+
 }// namespace jhetz::ldap

@@ -1049,6 +1049,142 @@ TEST_CASE("repository: search_paged_stream decodes the entries of every page", "
 	  Catch::Matchers::EndsWith("filter uid: not valid UTF-8 (ill-formed sequence at offset 1)"));
 }
 
+TEST_CASE("repository: a record_stream destroyed after next() ends that next()", "[net][repository][stream]")
+{
+	mock_ldap m;
+	m.serve({ step{}, step{} });// reads the search and the abandon, answers nothing
+	ldap::repository s(m.conn, people_base, ldap::named_by<&person::uid>);
+	auto stream = std::make_optional(m.run(s.search_stream()));
+	REQUIRE(stream->has_value());
+	auto destroy = [&m, &stream] { run_on(m.ioc, m.conn.executor(), [&stream] { stream.reset(); }); };
+
+	SECTION("before the task starts")
+	{
+		auto next = (*stream)->next();
+		destroy();
+		auto r = m.run(std::move(next));
+		REQUIRE_FALSE(r.has_value());
+		CHECK(r.error().code == capy::cond::canceled);
+	}
+	SECTION("while it is suspended")
+	{
+		outcome<ldap::result<std::optional<ldap::record<person>>>> out;
+		spawn(m.ioc, (*stream)->next(), out);
+		drive_until(m.ioc, [&m] { return !m.log.received.empty(); });
+		while (m.ioc.poll() != 0) {}// next() waits for a response
+		REQUIRE_FALSE(out.done());
+		destroy();
+		drive_until(m.ioc, [&out] { return out.done(); });
+		REQUIRE_FALSE(out.get().has_value());
+		CHECK(out.get().error().code == capy::cond::canceled);
+	}
+	SECTION("the task never awaited, destroyed last")
+	{
+		auto next = std::make_optional((*stream)->next());
+		destroy();
+		next.reset();
+	}
+	SECTION("the task never awaited, destroyed first")
+	{
+		{
+			auto next = (*stream)->next();
+		}
+		destroy();
+	}
+	drive_until(m.ioc, [&m] { return m.log.received.size() == 2; });
+	CHECK(m.log.received[1] == ldap::message{ 2, ldap::abandon_request{ 1 } });
+	CHECK(m.conn.outstanding_count() == 0);
+	CHECK(m.conn.is_open());
+}
+
+TEST_CASE("repository: a paged record_stream destroyed after next() ends that next()", "[net][repository][paged]")
+{
+	mock_ldap m;
+	m.serve({ answer({ person_entry(1, "a", "1000") }), step{} });// the first page's entry, then reads the abandon
+	ldap::repository s(m.conn, people_base, ldap::named_by<&person::uid>);
+	auto pages = std::make_optional(m.run(s.search_paged_stream(ldap::filters::field<&person::uid>().present(), 1)));
+	REQUIRE(pages->has_value());
+	auto a = m.run((*pages)->next());
+	REQUIRE(a.has_value());
+	REQUIRE(a->has_value());
+	auto destroy = [&m, &pages] { run_on(m.ioc, m.conn.executor(), [&pages] { pages.reset(); }); };
+
+	SECTION("before the task starts")
+	{
+		auto next = (*pages)->next();
+		destroy();
+		auto r = m.run(std::move(next));
+		REQUIRE_FALSE(r.has_value());
+		CHECK(r.error().code == capy::cond::canceled);
+	}
+	SECTION("while it is suspended")
+	{
+		outcome<ldap::result<std::optional<ldap::record<person>>>> out;
+		spawn(m.ioc, (*pages)->next(), out);
+		while (m.ioc.poll() != 0) {}// next() waits for the rest of the page
+		REQUIRE_FALSE(out.done());
+		destroy();
+		drive_until(m.ioc, [&out] { return out.done(); });
+		REQUIRE_FALSE(out.get().has_value());
+		CHECK(out.get().error().code == capy::cond::canceled);
+	}
+	SECTION("the task never awaited, destroyed last")
+	{
+		auto next = std::make_optional((*pages)->next());
+		destroy();
+		next.reset();
+	}
+	SECTION("the task never awaited, destroyed first")
+	{
+		{
+			auto next = (*pages)->next();
+		}
+		destroy();
+	}
+	drive_until(m.ioc, [&m] { return m.log.received.size() == 2; });
+	CHECK(m.log.received[1] == ldap::message{ 2, ldap::abandon_request{ 1 } });
+	CHECK(m.conn.outstanding_count() == 0);
+	CHECK(m.conn.is_open());
+}
+
+TEST_CASE("repository: next() on an empty record_stream is not_connected", "[net][repository][stream]")
+{
+	mock_ldap m;
+	m.serve({ answer({ done_msg(1) }), answer({ paged_done(2, "") }) });
+	ldap::repository s(m.conn, people_base, ldap::named_by<&person::uid>);
+
+	ldap::record_stream<person, ldap::search_stream> empty;
+	auto r = m.run(empty.next());
+	REQUIRE_FALSE(r.has_value());
+	CHECK(r.error().code == ldap::client_errc::not_connected);
+
+	ldap::record_stream<person, ldap::paged_search> empty_pages;
+	auto p = m.run(empty_pages.next());
+	REQUIRE_FALSE(p.has_value());
+	CHECK(p.error().code == ldap::client_errc::not_connected);
+
+	auto stream = m.run(s.search_stream());
+	REQUIRE(stream.has_value());
+	auto moved = std::move(*stream);
+	auto from_moved = m.run(stream->next());// NOLINT(bugprone-use-after-move): checks the moved-from state
+	REQUIRE_FALSE(from_moved.has_value());
+	CHECK(from_moved.error().code == ldap::client_errc::not_connected);
+	auto all = m.run(drain_records(moved));
+	REQUIRE(all.has_value());
+	CHECK(all->empty());
+
+	auto pages = m.run(s.search_paged_stream(ldap::filters::field<&person::uid>().present(), 1));
+	REQUIRE(pages.has_value());
+	auto moved_pages = std::move(*pages);
+	auto from_moved_pages = m.run(pages->next());// NOLINT(bugprone-use-after-move): checks the moved-from state
+	REQUIRE_FALSE(from_moved_pages.has_value());
+	CHECK(from_moved_pages.error().code == ldap::client_errc::not_connected);
+	auto all_pages = m.run(drain_records(moved_pages));
+	REQUIRE(all_pages.has_value());
+	CHECK(all_pages->empty());
+	m.check_server();
+}
+
 TEST_CASE("repository: search_paged collects the entries of every page", "[net][repository][paged]")
 {
 	mock_ldap m;

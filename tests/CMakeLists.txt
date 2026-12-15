@@ -43,6 +43,7 @@ add_executable(jhetz_ldap_tests
     unit/schema_tests.cpp
     unit/url_tests.cpp
     unit/value_semantics_tests.cpp
+    unit/wipe_util_tests.cpp
 )
 # ICU::uc for its headers: attribute_tests.cpp checks src/icu_util.hpp.
 target_link_libraries(jhetz_ldap_tests PRIVATE jhetz::ldap_testing ICU::uc Catch2::Catch2WithMain)

@@ -1008,7 +1008,7 @@ auto connection::core::next_response(pending_op &p, std::optional<clock::time_po
 
 // ---------------------------------------------------------------- binds
 
-auto connection::core::begin_bind(core_ref c, std::string_view context) -> capy::task<result<void>>
+auto connection::core::begin_bind(core_ref c, std::string context) -> capy::task<result<void>>
 {
 	while (c->binding) {
 		auto [ec] = co_await c->bind_idle.wait();

@@ -15,10 +15,10 @@ namespace jhetz::ldap::ad {
 
 // change_password deletes the old value and adds the new one;
 // reset_password replaces it. Refused before sending without TLS or a SASL
-// confidentiality layer. The connection must outlive the task.
-auto change_password(connection &c, dn user, std::string_view old_password, std::string_view new_password)
+// confidentiality layer. The task holds a copy of `c`.
+auto change_password(connection c, dn user, std::string_view old_password, std::string_view new_password)
   -> boost::capy::task<result<void>>;
-auto reset_password(connection &c, dn user, std::string_view new_password) -> boost::capy::task<result<void>>;
+auto reset_password(connection c, dn user, std::string_view new_password) -> boost::capy::task<result<void>>;
 
 // As above on a shared lease of `pool`, retried once after not_sent; the
 // tasks do not refer to `pool`.

@@ -92,7 +92,7 @@ namespace {
 
 	// Sends `op` with the controls of `p` and waits for its `Response`.
 	template<class Response, class Params>
-	auto exchange(core_ref self, protocol_op op, const Params &p, const std::string &context)
+	auto exchange(core_ref self, protocol_op op, const Params &p, std::string context)
 	  -> capy::task<result<update_result>>
 	{
 		auto msg = build_request(std::move(op), p.controls, self->mr(), context);
@@ -123,7 +123,7 @@ namespace detail {
 		} };
 		add_request op(request.entry.to_string());
 		op.attributes = std::move(request.attributes);// same resource (the default): no copy
-		co_return co_await exchange<add_response>(self, std::move(op), request, context);
+		co_return co_await exchange<add_response>(self, std::move(op), request, std::move(context));
 	}
 
 }// namespace detail
@@ -148,7 +148,7 @@ namespace detail {
 		} };
 		modify_request op(request.object.to_string());
 		op.changes = std::move(request.changes);// same resource (the default): no copy
-		co_return co_await exchange<modify_response>(self, std::move(op), request, context);
+		co_return co_await exchange<modify_response>(self, std::move(op), request, std::move(context));
 	}
 
 }// namespace detail
@@ -162,7 +162,8 @@ namespace detail {
 
 	auto del_impl(core_ref self, del_params request, std::string context) -> capy::task<result<update_result>>
 	{
-		co_return co_await exchange<del_response>(self, del_request(request.entry.to_string()), request, context);
+		co_return co_await exchange<del_response>(
+		  self, del_request(request.entry.to_string()), request, std::move(context));
 	}
 
 	auto modify_dn_impl(core_ref self, modify_dn_params request, std::string context)
@@ -182,7 +183,7 @@ namespace detail {
 		if (request.new_superior) {
 			op.new_superior = request.new_superior->to_string();
 		}
-		co_return co_await exchange<modify_dn_response>(self, std::move(op), request, context);
+		co_return co_await exchange<modify_dn_response>(self, std::move(op), request, std::move(context));
 	}
 
 }// namespace detail

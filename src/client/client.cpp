@@ -10,6 +10,7 @@
 #include "../scope_util.hpp"
 #include "../strand_util.hpp"
 #include "../test_access.hpp"
+#include "../wipe_util.hpp"
 #include "backoff.hpp"
 #include "lease_retry.hpp"
 
@@ -69,8 +70,8 @@ namespace {
 
 auto simple_bind_setup(dn name, std::string password) -> session_setup
 {
-	return [name = std::move(name), password = std::move(password)](
-			 connection &c) -> capy::task<result<void>> { return setup_done(c.simple_bind(name, password)); };
+	return [name = std::move(name), password = detail::secret_string{ std::move(password) }](
+			 connection &c) -> capy::task<result<void>> { return setup_done(c.simple_bind(name, password.text)); };
 }
 
 auto sasl_bind_setup(sasl_mechanism_factory factory, dn name) -> session_setup
@@ -181,6 +182,7 @@ namespace detail {
 		auto operator=(const server_health &) -> server_health & = delete;
 		server_health(server_health &&) = delete;
 		auto operator=(server_health &&) -> server_health & = delete;
+		~server_health() = default;
 
 		const backoff_options *backoff;
 		std::vector<server_state> servers{};
@@ -372,6 +374,7 @@ namespace detail {
 		auto operator=(const connection_pool &) -> connection_pool & = delete;
 		connection_pool(connection_pool &&) = delete;
 		auto operator=(connection_pool &&) -> connection_pool & = delete;
+		~connection_pool() = default;
 
 		corosio::io_context *ioc;
 		const client_options *options;
@@ -707,6 +710,7 @@ namespace detail {
 		auto operator=(const client_state &) -> client_state & = delete;
 		client_state(client_state &&) = delete;
 		auto operator=(client_state &&) -> client_state & = delete;
+		~client_state() = default;
 
 		corosio::io_context *ioc;
 		// Everything below is used on it.

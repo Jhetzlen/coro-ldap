@@ -28,17 +28,15 @@ using referral_connector = std::function<boost::capy::task<result<connection>>(c
 
 // connection::search, chasing referral results and continuation references;
 // entries are allocated from `mr`.
-auto chase_search(connection &origin,
+auto chase_search(connection origin,
   search_params request,
   referral_connector connector,
   referral_limits policy = {},
   std::pmr::memory_resource *mr = std::pmr::get_default_resource()) -> boost::capy::task<result<search_result>>;
 
 // connection::compare, chasing referral results.
-auto chase_compare(connection &origin,
-  compare_params request,
-  referral_connector connector,
-  referral_limits policy = {}) -> boost::capy::task<result<compare_result>>;
+auto chase_compare(connection origin, compare_params request, referral_connector connector, referral_limits policy = {})
+  -> boost::capy::task<result<compare_result>>;
 
 // A connector keeping the origin's security policy: allowed hosts and
 // ports only, no TLS downgrade, bound only by `setup`; connections reused

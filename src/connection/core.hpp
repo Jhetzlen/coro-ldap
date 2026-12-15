@@ -60,6 +60,9 @@ namespace detail {
 		auto operator=(const pdu_bytes &) -> pdu_bytes & = delete;
 		auto operator=(pdu_bytes &&other) -> pdu_bytes &
 		{
+			if (this == &other) {
+				return *this;
+			}
 			wipe();
 			bytes = std::move(other.bytes);
 			secret = other.secret;
@@ -367,15 +370,18 @@ class connection::core
 	// search_stream / transaction constructors are private.
 	static auto make_stream(search_stream::state *s) noexcept -> ldap::search_stream;
 	// A stream's state (null for a default-constructed or moved-from one).
-	static auto stream_state(ldap::search_stream &s) noexcept -> search_stream::state * { return s.state_; }
-	static auto stream_state(const ldap::search_stream &s) noexcept -> const search_stream::state * { return s.state_; }
+	static auto stream_state(ldap::search_stream &s) noexcept -> search_stream::state * { return s.state_.get(); }
+	static auto stream_state(const ldap::search_stream &s) noexcept -> const search_stream::state *
+	{
+		return s.state_.get();
+	}
 	static auto make_transaction(transaction::state *s) noexcept -> ldap::transaction { return ldap::transaction(s); }
 
 	// ---------------------------------------------------------------- binds
 
 	// Waits until no other bind exchange is in progress, then marks this one;
 	// bind_scope ends it. A bind already stopped is not sent.
-	static auto begin_bind(detail::core_ref c, std::string_view context) -> boost::capy::task<result<void>>;
+	static auto begin_bind(detail::core_ref c, std::string context) -> boost::capy::task<result<void>>;
 
 	// Ends the bind exchange begun by begin_bind(): sends the requests it
 	// held after a successful bind, fails them otherwise. Defined after
@@ -632,6 +638,12 @@ namespace detail {
 	}
 	template<class Core> counted_ref<Core>::counted_ref(const counted_ref &o) noexcept : counted_ref(o.p_) {}
 	template<class Core> counted_ref<Core>::counted_ref(counted_ref &&o) noexcept : p_(std::exchange(o.p_, nullptr)) {}
+	template<class Core> auto counted_ref<Core>::operator=(const counted_ref &o) noexcept -> counted_ref &
+	{
+		counted_ref copy(o);
+		std::swap(p_, copy.p_);
+		return *this;
+	}
 	template<class Core> auto counted_ref<Core>::operator=(counted_ref &&o) noexcept -> counted_ref &
 	{
 		counted_ref moved(std::move(o));

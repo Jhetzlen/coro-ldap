@@ -86,6 +86,20 @@ TEST_CASE("load_schema: reads the subschema named by the root DSE", "[net][schem
 	CHECK(sub.attributes == ldap::string_list{ "attributeTypes", "objectClasses", "dITContentRules" });
 }
 
+TEST_CASE("load_schema: on a connection copy gone before the task runs", "[net][schema]")
+{
+	mock_ldap m;
+	m.serve({ answer({ root_dse(1), done_msg(1) }), answer({ subschema(2), done_msg(2) }) });
+	auto t = [&m] {
+		ldap::connection tmp = m.conn;
+		return ldap::load_schema(tmp);
+	}();
+	auto s = m.run(std::move(t));
+	REQUIRE(s.has_value());
+	CHECK(s->attribute_count() == 5);
+	m.check_server();
+}
+
 TEST_CASE("load_schema: quotes the subschemaSubentry sanitized", "[net][schema]")
 {
 	const std::string fffd = "\xEF\xBF\xBD";

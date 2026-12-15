@@ -3,6 +3,7 @@
 
 #include "connection/search.hpp"
 #include "strand_util.hpp"
+#include "wipe_util.hpp"
 
 #include <boost/capy/when_any.hpp>
 #include <boost/corosio/delay.hpp>
@@ -51,7 +52,7 @@ namespace detail {
 	io_thread::io_thread(const char *facade) : facade_(facade)
 	{
 		guard_.emplace(ioc_.get_executor());
-		thread_ = std::thread([this] { ioc_.run(); });
+		thread_ = std::jthread([this] { ioc_.run(); });
 		id_ = thread_.get_id();
 	}
 
@@ -186,6 +187,8 @@ auto search_stream::controls() const -> std::pmr::vector<control>
 // ---------------------------------------------------------------- connection
 
 namespace detail {
+
+	wipe_on_exit::~wipe_on_exit() { ldap::detail::wipe_string(*s_); }
 
 	connection_core::~connection_core()
 	{

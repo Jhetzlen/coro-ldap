@@ -245,6 +245,27 @@ TEST_CASE("chase_search: continuation references are followed", "[net][referral]
 	CHECK(c[0].filter == (ldap::filters::attr("uid") == "other"));
 }
 
+TEST_CASE("chase_search: on an origin copy gone before the task runs", "[net][referral]")
+{
+	world w;
+	w.add("b.example");
+	w.serve("a.example",
+	  { answer({ entry_msg(1, "uid=jdoe,ou=a,dc=example,dc=org", "A"),
+		ref_msg(1, { "ldap://b.example/ou=b,dc=example,dc=org" }),
+		done_msg(1) }) });
+	w.serve("b.example", { answer({ entry_msg(1, "uid=jdoe,ou=b,dc=example,dc=org", "B"), done_msg(1) }) });
+
+	auto t = [&w] {
+		ldap::connection tmp = w.origin.conn;
+		return ldap::chase_search(tmp, search(), w.connector());
+	}();
+	auto r = w.run(std::move(t));
+	REQUIRE(r.has_value());
+	CHECK(r->is_complete());
+	CHECK(dns(*r) == std::vector<std::string>{ "uid=jdoe,ou=a,dc=example,dc=org", "uid=jdoe,ou=b,dc=example,dc=org" });
+	w.check_servers();
+}
+
 TEST_CASE("chase_search: an empty connection is not_connected", "[net][referral]")
 {
 	world w;

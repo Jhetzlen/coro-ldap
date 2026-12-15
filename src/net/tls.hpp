@@ -74,7 +74,7 @@ auto tls_peer_name(std::string_view host, const tls_options &options) -> std::st
 // sets the TLS layer and records the session, on failure changes nothing.
 // Errors have the context "tls handshake".
 auto tls_handshake(transport::layers &im,
-  std::string_view host,
+  std::string host,
   const tls_options &options,
   tls_setup setup,
   deadline_t deadline) -> boost::capy::task<result<void>>;

@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace jhetz::ldap::detail {
@@ -20,7 +21,8 @@ inline void wipe_bytes(void *p, std::size_t n) noexcept
 // out of a short (SSO) string leaves behind.
 template<class CharT, class Traits, class Alloc> void wipe_string(std::basic_string<CharT, Traits, Alloc> &s) noexcept
 {
-	s.resize(s.capacity());// NOLINT(clang-analyzer-cplusplus.Move): wipes what a move left
+	s.clear();
+	s.resize(s.capacity());
 	wipe_bytes(s.data(), s.size() * sizeof(CharT));
 	s.clear();
 }
@@ -32,5 +34,18 @@ template<class T, class Alloc> void wipe_vector(std::vector<T, Alloc> &v) noexce
 	wipe_bytes(v.data(), v.size() * sizeof(T));
 	v.clear();
 }
+
+// A string wiped on destruction; built by moving from a string it then wipes.
+struct secret_string
+{
+	std::string text;
+
+	explicit secret_string(std::string &&from) noexcept : text(std::move(from)) { wipe_string(from); }
+	secret_string(const secret_string &) = default;
+	secret_string(secret_string &&other) noexcept : text(std::move(other.text)) { wipe_string(other.text); }
+	auto operator=(const secret_string &) -> secret_string & = delete;
+	auto operator=(secret_string &&) -> secret_string & = delete;
+	~secret_string() { wipe_string(text); }
+};
 
 }// namespace jhetz::ldap::detail

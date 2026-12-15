@@ -354,7 +354,7 @@ auto connect(corosio::io_context &ioc, url u, connect_options options) -> capy::
 	}
 
 	// ---- ldaps://: TLS client handshake over the owned socket
-	auto hs = co_await detail::tls_handshake(im, u.host(), options.tls, std::move(*tls), deadline);
+	auto hs = co_await detail::tls_handshake(im, std::string(u.host()), options.tls, std::move(*tls), deadline);
 	if (!hs) {
 		auto e = std::move(hs.error());
 		e.context = stage_context(target, e.context, e.code, timeout);
@@ -395,7 +395,7 @@ auto start_tls(transport &t,
 	auto &im = transport_access::get(t);
 	const deadline_t deadline = detail::deadline_after(timeout);
 	try {
-		auto hs = co_await detail::tls_handshake(im, im.host, options, std::move(*setup), deadline);
+		auto hs = co_await detail::tls_handshake(im, std::string(im.host), options, std::move(*setup), deadline);
 		if (!hs) {
 			co_return prefixed(std::move(hs.error()));
 		}

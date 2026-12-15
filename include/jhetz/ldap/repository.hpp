@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <concepts>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -455,43 +456,59 @@ namespace detail {
 }// namespace detail
 
 // The entries of a streamed or paged search, each decoded as a record<T>.
-// An entry that does not decode ends the stream with that error.
+// An entry that does not decode ends the stream with that error. A next()
+// task shares what it uses with the stream: destroyed at any point after
+// next(), the stream ends that next() with canceled.
 template<class T, class Stream> class record_stream
 {
   public:
 	record_stream() = default;
-	record_stream(Stream entries, dn base) : entries_(std::move(entries)), base_(std::move(base)) {}
+	record_stream(Stream entries, dn base)
+	  : entries_(std::move(entries)), shared_(std::make_shared<shared>(shared{ .base = std::move(base) }))
+	{}
 
 	// The next record, nullopt at the end, or an error.
-	auto next() -> boost::capy::task<result<std::optional<record<T>>>>
+	auto next() -> boost::capy::task<result<std::optional<record<T>>>> { return next_of(entries_.next(), shared_); }
+
+	[[nodiscard]] auto done() const noexcept -> bool
 	{
-		if (failed_) {
-			co_return std::unexpected(*failed_);
+		return (shared_ && shared_->failed.has_value()) || entries_.done();
+	}
+	// The underlying stream: its references(), controls(), page_count().
+	[[nodiscard]] auto stream() noexcept -> Stream & { return entries_; }
+	[[nodiscard]] auto stream() const noexcept -> const Stream & { return entries_; }
+
+  private:
+	struct shared
+	{
+		dn base{};
+		std::optional<error> failed{};
+	};
+	using entry_task = decltype(std::declval<Stream &>().next());
+
+	static auto next_of(entry_task pending, std::shared_ptr<shared> held)
+	  -> boost::capy::task<result<std::optional<record<T>>>>
+	{
+		if (held && held->failed) {
+			co_return std::unexpected(*held->failed);
 		}
-		auto e = co_await entries_.next();
+		auto e = co_await std::move(pending);
 		if (!e) {
 			co_return std::unexpected(std::move(e.error()));
 		}
 		if (!*e) {
 			co_return std::optional<record<T>>{};
 		}
-		auto r = detail::record_of<T>(**e, base_);
+		auto r = detail::record_of<T>(**e, held->base);
 		if (!r) {
-			failed_ = r.error();
+			held->failed = r.error();
 			co_return std::unexpected(std::move(r.error()));
 		}
 		co_return std::optional<record<T>>(std::move(*r));
 	}
 
-	[[nodiscard]] auto done() const noexcept -> bool { return failed_.has_value() || entries_.done(); }
-	// The underlying stream: its references(), controls(), page_count().
-	[[nodiscard]] auto stream() noexcept -> Stream & { return entries_; }
-	[[nodiscard]] auto stream() const noexcept -> const Stream & { return entries_; }
-
-  private:
 	Stream entries_{};
-	dn base_{};
-	std::optional<error> failed_{};
+	std::shared_ptr<shared> shared_{};
 };
 
 // The sources a repository runs on: an async directory, or a blocking

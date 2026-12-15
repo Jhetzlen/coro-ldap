@@ -3,6 +3,7 @@
 #include "../format_util.hpp"
 #include "../net/channel_binding.hpp"
 #include "../net/transport_layers.hpp"
+#include "../wipe_util.hpp"
 #include "core.hpp"
 #include "sasl_offload.hpp"
 
@@ -41,7 +42,7 @@ void connection::core::mark_tls_exporter_used() noexcept
 namespace {
 	// Aborts a SASL exchange with an anonymous simple bind (RFC 4511 section
 	// 4.2.1); a saslBindInProgress answer closes the connection.
-	auto abort_sasl(core_ref self, const std::string &context) -> capy::task<void>
+	auto abort_sasl(core_ref self, std::string context) -> capy::task<void>
 	{
 		// The anonymous bind's success installs no layer the exchange negotiated.
 		self->disarm_security_layer();
@@ -79,7 +80,7 @@ namespace {
 
 namespace {
 
-	auto simple_bind_exchange(core_ref self, const dn &name, const std::string &password, const std::string &context)
+	auto simple_bind_exchange(core_ref self, const dn &name, const std::string &password, std::string context)
 	  -> capy::task<result<void>>
 	{
 		if (!password.empty() && self->refuses_cleartext_password()) {
@@ -100,24 +101,23 @@ namespace {
 		co_return result<void>{};
 	}
 
-	auto simple_bind_impl(core_ref self, dn name, std::string password) -> capy::task<result<void>>
+	auto simple_bind_impl(core_ref self, dn name, detail::secret_string password) -> capy::task<result<void>>
 	{
-		const detail::scope_exit wipe{ [&password] noexcept { detail::wipe_string(password); } };
-		const std::string context = op_context("bind", name);
+		std::string context = op_context("bind", name);
 		if (!self) {
 			co_return std::unexpected(no_connection(context));
 		}
-		if (!name.empty() && password.empty()) {
+		if (!name.empty() && password.text.empty()) {
 			co_return fail(client_errc::unauthenticated_bind, context + ": empty password (RFC 4513 section 5.1.2)");
 		}
 		if (auto b = co_await connection::core::begin_bind(self, context); !b) {
 			co_return std::unexpected(std::move(b.error()));
 		}
 		connection::core::bind_scope exchange{ self };
-		co_return exchange.end(co_await simple_bind_exchange(self, name, password, context));
+		co_return exchange.end(co_await simple_bind_exchange(self, name, password.text, std::move(context)));
 	}
 
-	auto sasl_bind_exchange(core_ref self, sasl_mechanism &mechanism, const dn &name, const std::string &context)
+	auto sasl_bind_exchange(core_ref self, sasl_mechanism &mechanism, const dn &name, std::string context)
 	  -> capy::task<result<void>>
 	{
 		constexpr int max_steps = 32;
@@ -160,7 +160,7 @@ namespace {
 				// Past the first step the server answered saslBindInProgress:
 				// aborts the exchange.
 				if (step > 0) {
-					co_await abort_sasl(self, context);
+					co_await abort_sasl(self, std::move(context));
 				}
 				co_return std::unexpected(std::move(e));
 			}
@@ -212,7 +212,7 @@ namespace {
 			co_return std::unexpected(std::move(b.error()));
 		}
 		connection::core::bind_scope exchange{ self };
-		co_return exchange.end(co_await sasl_bind_exchange(self, mechanism, name, context));
+		co_return exchange.end(co_await sasl_bind_exchange(self, mechanism, name, std::move(context)));
 	}
 
 }// namespace
@@ -220,8 +220,8 @@ namespace {
 auto connection::simple_bind(dn name, std::string password) -> capy::task<result<connection>>
 {
 	const core_ref self(core_);
-	return returning_handle(
-	  self, detail::on_strand(self, simple_bind_impl(self, std::move(name), std::move(password))));
+	return returning_handle(self,
+	  detail::on_strand(self, simple_bind_impl(self, std::move(name), detail::secret_string{ std::move(password) })));
 }
 
 auto connection::sasl_bind(sasl_mechanism &mechanism, dn name) -> capy::task<result<connection>>

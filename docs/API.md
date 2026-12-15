@@ -687,9 +687,11 @@ itself needs only ICU.
   a lease's `release()`), called from a thread outside `run()` of a
   stopped io_context, require that no thread is still inside `run()` (or
   `run_one()`, `run_for()`, `poll()`) of that io_context: join those
-  threads first. A violation is a data race, which TSan reports. With
-  `std::jthread`s, declaration order decides: members and locals are
-  destroyed in reverse order, so declare the threads after the
+  threads first. Nor may another thread restart it (`restart()`, which
+  `ldap::run` calls) and run it before the call returns: the inline work
+  would race the strand's. A violation is a data race, which TSan
+  reports. With `std::jthread`s, declaration order decides: members and
+  locals are destroyed in reverse order, so declare the threads after the
   connections, clients, streams and transactions they serve, and they are
   joined before those are destroyed:
 
@@ -865,8 +867,9 @@ itself needs only ICU.
   filters as trees. Without a request `timeout`, each request has its
   connection's `operation_timeout`; a connector ignoring the stop token is
   bounded only by itself, and its connection is then not used. The
-  connector's connections must belong to the origin's executor, and the
-  origin and those connections must outlive the task.
+  connector's connections must belong to the origin's executor and
+  outlive the task; the task holds a copy of the origin (the session
+  stays open while it runs).
 - `jhetz/ldap/extended_operations.hpp`: the standard
   extended operations as free functions over `ldap::extended_directory`
   (anything with `connection`'s `extended()`: `connection`, `client`),
@@ -876,9 +879,10 @@ itself needs only ICU.
   params)` (the request as the RFC has it, a generated password
   returned), and two conveniences over it, `change_password(d, user, old,
   new)` (a user's own) and `reset_password(d, user, new)` (an
-  administrator's; an empty `user` is the bound user). The tasks refer
-  to `d`, which must outlive them (an `ldap::client` too: unlike
-  `client::extended()`'s own task, these hold the client).
+  administrator's; an empty `user` is the bound user). Each call runs
+  `d.extended()` at once and its task holds that task, not `d`: it needs
+  what `d.extended()`'s task needs (an `ldap::client`'s does not refer to
+  the client).
   `sync_extended_operations.hpp`: the same
   four, blocking, over `sync::connection`, `sync::client` and the sync
   leases (`sync::directory`), each running the async one with
@@ -1339,7 +1343,8 @@ itself needs only ICU.
   concept, the protocol operations a layer runs on (`search`, `add`,
   `modify`, `del`, `modify_dn`, `compare` with `connection`'s signatures
   and results), satisfied by `connection` and `client`; `ldap::load_schema(directory &)`, the subschema
-  read over the public `search`; a limit code with no entry on either
+  read over the public `search` (its task holds a copy of a `connection`;
+  any other directory must outlive it); a limit code with no entry on either
   read is an error. `ldap::load_schema(client &)` (defined in jhetz::ldap) runs both searches on one shared lease, so
   the root DSE and the subschema come from the same server, and runs
   them once more on a new lease after `cond::connection_lost` (not after
@@ -1429,7 +1434,8 @@ itself needs only ICU.
   whose `next()` yields `record<T>` one at a time (the first entry that does
   not decode ends the stream with its error, as it fails `search()`;
   `stream()` is the underlying stream; on a client, one shared lease held
-  by the stream). Values
+  by the stream; destroying the `record_stream` ends a pending `next()`
+  with `canceled`, as for the underlying stream). Values
   that do not encode fail before anything is sent (`add uid=...:
   attribute mail: ...`, `modify uid=...: replace mail: ...`).
   `schema_check::on_first_use` (the enum is in repository.hpp) loads the
@@ -1564,17 +1570,18 @@ itself needs only ICU.
   set, and `client_errc::not_connected` once `close()` was called or on a
   moved-from client; `acquire_exclusive()` fails the same way. The task
   does not refer to the client, which may be moved or destroyed while it
-  runs (destroying it fails the task with `not_connected`). The free `chase_search`, `chase_compare`,
-  `make_same_policy_connector` and `ad::change_password` /
-  `reset_password` take a `connection &` (a lease's too). `servers` (checked with `url::check_server()` when the
-  client is built: an empty list or a refused entry fails every
-  `acquire()` with `invalid_url`), then the text URLs of `server_urls`
-  (`{.server_urls = {"ldaps://ldap1.example.org", ...}}`, parsed with
-  `url::parse_server()` when the client is built, an unparsable one
-  failing every `acquire()` the same way, its context naming
-  `server_urls[i]` and the text) fail over in priority order with a per-server
-  jittered exponential backoff (`backoff_options{initial, max,
-  multiplier, auth_failure_min}`), and an idle connection to a
+  runs (destroying it fails the task with `not_connected`). The free
+  `chase_search`, `chase_compare` and `ad::change_password` /
+  `reset_password` take a `connection` (a lease's too, copied),
+  `make_same_policy_connector` a `const connection &`. `servers` (checked with
+  `url::check_server()` when the client is built: an empty list or a
+  refused entry fails every `acquire()` with `invalid_url`), then the text
+  URLs of `server_urls` (`{.server_urls = {"ldaps://ldap1.example.org",
+  ...}}`, parsed with `url::parse_server()` when the client is built, an
+  unparsable one failing every `acquire()` the same way, its context
+  naming `server_urls[i]` and the text) fail over in priority order with
+  a per-server jittered exponential backoff (`backoff_options{initial,
+  max, multiplier, auth_failure_min}`), and an idle connection to a
   lower-priority server goes back to the primary after `failback_after`.
   `session_setup` (`simple_bind_setup(dn, password)`,
   `sasl_bind_setup(factory, dn)`, `no_bind_setup()` (does nothing: the
@@ -1668,7 +1675,7 @@ itself needs only ICU.
   unbind cleanly. Called from a thread outside `run()` of a stopped
   io_context, `close()`, the destructor and a lease's release have the
   temporary precondition of the connection.hpp entry's "Threading" above
-  (no thread still inside `run()`).
+  (no thread still inside `run()`, none restarting it during the call).
 - `jhetz/ldap/sync.hpp` (3pf.5): `ldap::sync::client`, the blocking facade
   over `ldap::client`. `sync::client(client_options)` owns an
   io_context and an I/O thread, where the `ldap::client` lives (session
@@ -1733,7 +1740,7 @@ package component `ad`:
 
 - `jhetz/ldap/ad/password.hpp` (`jhetz::ldap_ad`): `ad::change_password(c,
   user, old, new)` (a user's own) and `ad::reset_password(c, user, new)`
-  (an administrator's), with `c` a `connection &` or a `client &` and the
+  (an administrator's), with `c` a `connection` or a `client &` and the
   passwords `std::string_view`s, read before the call returns. One
   ModifyRequest of `user`'s `unicodePwd`, deleting the old value and
   adding the new one for a change, replacing it for a reset: what AD DS,
@@ -1751,8 +1758,8 @@ package component `ad`:
   `error::diagnostic_message` keeps the server's text. The `client &` overloads
   run on a shared lease and retry once after `client_errc::not_sent`, as
   the client's write forwarders do (the connection that failed is closed,
-  so the retry gets another). The connection must outlive the task; the
-  `client &` tasks, like `client::acquire()`'s, do not refer to the
+  so the retry gets another). The `connection` tasks hold a copy of `c`;
+  the `client &` tasks, like `client::acquire()`'s, do not refer to the
   client.
 - `jhetz/ldap/ad/ranged_values.hpp` (`jhetz::ldap_ad`):
   `ad::read_all_values(c, object, attribute, options = {}, mr)`, every

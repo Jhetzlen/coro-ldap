@@ -10,6 +10,7 @@
 
 #include <boost/capy/task.hpp>
 
+#include <memory>
 #include <memory_resource>
 #include <optional>
 #include <utility>
@@ -80,12 +81,6 @@ class search_stream
 {
   public:
 	search_stream() noexcept = default;
-	search_stream(search_stream &&other) noexcept;
-	auto operator=(search_stream &&other) noexcept -> search_stream &;
-	search_stream(const search_stream &) = delete;
-	auto operator=(const search_stream &) -> search_stream & = delete;
-	// Unfinished: the search is abandoned.
-	~search_stream();
 
 	// The next entry, nullopt at the end, or an error; then the same again.
 	auto next() -> boost::capy::task<result<std::optional<entry>>>;
@@ -105,13 +100,18 @@ class search_stream
 	[[nodiscard]] auto controls() const noexcept -> const std::pmr::vector<control> &;
 
 	struct state;// defined in src/connection/search.hpp
+	// Unfinished: the search is abandoned.
+	struct state_deleter
+	{
+		void operator()(state *s) const noexcept;
+	};
 
   private:
 	friend class connection;
 
 	explicit search_stream(state *s) noexcept : state_(s) {}
 
-	state *state_ = nullptr;
+	std::unique_ptr<state, state_deleter> state_;
 };
 
 }// namespace jhetz::ldap

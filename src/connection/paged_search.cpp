@@ -146,7 +146,7 @@ namespace detail {
 	struct paged_access
 	{
 		static auto make(paged_search::state *s) noexcept -> paged_search { return paged_search(s); }
-		static auto state_of(const paged_search &p) noexcept -> paged_search::state * { return p.state_; }
+		static auto state_of(const paged_search &p) noexcept -> paged_search::state * { return p.state_.get(); }
 	};
 
 }// namespace detail
@@ -374,18 +374,7 @@ namespace {
 
 }// namespace
 
-paged_search::paged_search(paged_search &&other) noexcept : state_(std::exchange(other.state_, nullptr)) {}
-
-auto paged_search::operator=(paged_search &&other) noexcept -> paged_search &
-{
-	if (this != &other) {
-		delete_paged(state_);
-		state_ = std::exchange(other.state_, nullptr);
-	}
-	return *this;
-}
-
-paged_search::~paged_search() { delete_paged(state_); }
+void paged_search::state_deleter::operator()(state *s) const noexcept { delete_paged(s); }
 
 auto paged_search::done() const noexcept -> bool { return state_ == nullptr || state_->finished; }
 
@@ -410,7 +399,7 @@ auto paged_search::controls() const noexcept -> const std::pmr::vector<control> 
 
 auto paged_search::next() -> capy::task<result<std::optional<entry>>>
 {
-	return detail::on_strand(state_ == nullptr ? core_ref() : state_->conn, next_page_entry(paged_ref(state_)));
+	return detail::on_strand(state_ == nullptr ? core_ref() : state_->conn, next_page_entry(paged_ref(state_.get())));
 }
 
 namespace {
