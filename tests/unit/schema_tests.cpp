@@ -117,6 +117,136 @@ TEST_CASE("schema: parse Active Directory definitions", "[schema]")
 	CHECK(s.find_object_class("top") != nullptr);
 }
 
+TEST_CASE("schema: every field of an attribute type (RFC 4512 4.1.2)", "[schema][rfc]")
+{
+	const auto full = ldap::parse_attribute_type(
+	  "( 1.2.3 NAME ( 'c-l' 'c-localityName' ) DESC 'l\\27été' OBSOLETE SUP l EQUALITY caseIgnoreMatch ORDERING "
+	  "caseIgnoreOrderingMatch SUBSTR 2.5.13.4 SYNTAX 1.3.6.1.4.1.1466.115.121.1.15{64} SINGLE-VALUE COLLECTIVE "
+	  "NO-USER-MODIFICATION USAGE dSAOperation X-ORIGIN 'test' )");
+	REQUIRE(full.has_value());
+	CHECK(full->oid == "1.2.3");
+	CHECK(full->names == std::vector<std::string>{ "c-l", "c-localityName" });
+	CHECK(full->desc == "l'été");
+	CHECK(full->obsolete);
+	CHECK(full->sup == "l");
+	CHECK(full->equality == "caseIgnoreMatch");
+	CHECK(full->ordering == "caseIgnoreOrderingMatch");
+	CHECK(full->substr == "2.5.13.4");
+	CHECK(full->syntax == ldap::syntax::directory_string);
+	CHECK(full->single_value);
+	CHECK(full->collective);
+	CHECK(full->no_user_modification);
+	CHECK(full->usage == ldap::attribute_usage::dsa_operation);
+
+	const auto bare = ldap::parse_attribute_type("( 1.2.3 )");
+	REQUIRE(bare.has_value());
+	CHECK_FALSE(bare->desc.has_value());
+	CHECK_FALSE(bare->obsolete);
+	CHECK_FALSE(bare->ordering.has_value());
+	CHECK_FALSE(bare->substr.has_value());
+	CHECK_FALSE(bare->collective);
+	CHECK(ldap::parse_attribute_type("( 1.2.3 DESC '' )")->desc == "");
+}
+
+TEST_CASE("schema: DESC and OBSOLETE of an object class", "[schema][rfc]")
+{
+	const auto c = ldap::parse_object_class("( 1.2.3 NAME 'old' DESC 'no longer used' OBSOLETE SUP top AUXILIARY )");
+	REQUIRE(c.has_value());
+	CHECK(c->desc == "no longer used");
+	CHECK(c->obsolete);
+	CHECK(c->kind == ldap::object_class_kind::auxiliary);
+	const auto bare = ldap::parse_object_class("( 1.2.3 )");
+	REQUIRE(bare.has_value());
+	CHECK_FALSE(bare->desc.has_value());
+	CHECK_FALSE(bare->obsolete);
+}
+
+TEST_CASE("schema: matching rules and syntaxes (RFC 4512 4.1.3, 4.1.5)", "[schema][rfc]")
+{
+	const std::pmr::vector<std::pmr::string> rules{
+		"( 2.5.13.2 NAME 'caseIgnoreMatch' SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 )",
+		"( 1.2.3 NAME ( 'oldMatch' 'olderMatch' ) DESC 'not used' OBSOLETE SYNTAX '1.2.4{64}' X-ORIGIN 'test' )",
+		"( 1.2.5 NAME 'badMatch' SYNTAX caseIgnore )",
+	};
+	const std::pmr::vector<std::pmr::string> syntaxes{
+		"( 1.3.6.1.4.1.1466.115.121.1.15 DESC 'Directory String' )",
+		"( 1.3.6.1.4.1.1466.115.121.1.8 DESC 'Certificate' X-BINARY-TRANSFER-REQUIRED 'TRUE' X-NOT-HUMAN-READABLE "
+		"'TRUE' )",
+		"( 1.2.4 )",
+		"not a syntax",
+	};
+	const auto s = ldap::server_schema::parse({}, {}, {}, rules, syntaxes);
+	CHECK(s.skipped() == 2);
+	REQUIRE(s.matching_rules().size() == 2);
+	REQUIRE(s.syntaxes().size() == 3);
+
+	const auto *old = s.find_matching_rule("OLDERMATCH");
+	REQUIRE(old != nullptr);
+	CHECK(old == &s.matching_rules()[1]);
+	CHECK(old == s.find_matching_rule("1.2.3"));
+	CHECK(old->names == std::vector<std::string>{ "oldMatch", "olderMatch" });
+	CHECK(old->desc == "not used");
+	CHECK(old->obsolete);
+	CHECK(old->syntax == "1.2.4");
+	CHECK_FALSE(s.find_matching_rule("caseIgnoreMatch")->obsolete);
+	CHECK(s.find_matching_rule("badMatch") == nullptr);
+
+	REQUIRE(s.find_syntax(ldap::syntax::certificate) != nullptr);
+	CHECK(s.find_syntax(ldap::syntax::certificate)->desc == "Certificate");
+	REQUIRE(s.find_syntax("1.2.4") != nullptr);
+	CHECK_FALSE(s.find_syntax("1.2.4")->desc.has_value());
+	CHECK(s.find_syntax("1.2.9") == nullptr);
+}
+
+TEST_CASE("schema: the definitions are listed in the server's order", "[schema]")
+{
+	const std::pmr::vector<std::pmr::string> rules{ "( 2.5.6.6 NAME 'personRule' DESC 'people' AUX posixAccount )" };
+	const auto s = ldap::server_schema::parse(openldap_types, openldap_classes, rules);
+	REQUIRE(s.attributes().size() == openldap_types.size());
+	CHECK(s.attributes()[0].names.front() == "name");
+	CHECK(&s.attributes()[1] == s.find_attribute("cn"));
+	REQUIRE(s.object_classes().size() == openldap_classes.size());
+	CHECK(&s.object_classes()[1] == s.find_object_class("person"));
+	REQUIRE(s.dit_content_rules().size() == 1);
+	CHECK(s.dit_content_rules()[0].desc == "people");
+	CHECK(s.matching_rules().empty());
+	CHECK(s.syntaxes().empty());
+}
+
+TEST_CASE("schema: ordering_of and substr_of follow SUP", "[schema]")
+{
+	const auto s = ldap::server_schema::parse(openldap_types, openldap_classes);
+	const auto *cn = s.find_attribute("cn");
+	REQUIRE(cn != nullptr);
+	CHECK(cn->desc == "RFC4519: common name(s) for which the entity is known by");
+	CHECK_FALSE(cn->substr.has_value());
+	REQUIRE(s.substr_of(*cn) != nullptr);
+	CHECK(*s.substr_of(*cn) == "caseIgnoreSubstringsMatch");// from name
+	CHECK(s.ordering_of(*cn) == nullptr);// neither has one
+	const auto *uid_number = s.find_attribute("uidNumber");
+	REQUIRE(uid_number != nullptr);
+	REQUIRE(s.ordering_of(*uid_number) != nullptr);
+	CHECK(*s.ordering_of(*uid_number) == "integerOrderingMatch");
+	CHECK(s.substr_of(*uid_number) == nullptr);
+	CHECK(s.find_object_class("person")->desc == "RFC2256: a person");
+
+	// Two levels up, the nearest definition wins; Active Directory has none.
+	const std::pmr::vector<std::pmr::string> types{
+		"( 1.1 NAME 'a' ORDERING farOrdering SUBSTR farSubstr )",
+		"( 1.2 NAME 'b' SUP a SUBSTR nearSubstr )",
+		"( 1.3 NAME 'c' SUP 1.2 )",
+	};
+	const auto chain = ldap::server_schema::parse(types, {});
+	const auto *c = chain.find_attribute("c");
+	REQUIRE(c != nullptr);
+	REQUIRE(chain.substr_of(*c) != nullptr);
+	CHECK(*chain.substr_of(*c) == "nearSubstr");
+	REQUIRE(chain.ordering_of(*c) != nullptr);
+	CHECK(*chain.ordering_of(*c) == "farOrdering");
+	const auto ad = ldap::server_schema::parse(ad_types, ad_classes);
+	CHECK(ad.substr_of(*ad.find_attribute("sAMAccountName")) == nullptr);
+}
+
 TEST_CASE("schema: unparseable definitions are skipped", "[schema]")
 {
 	const std::pmr::vector<std::pmr::string> types{
@@ -264,6 +394,8 @@ TEST_CASE("schema: SUP cycles do not loop", "[schema]")
 	const std::pmr::vector<std::pmr::string> types{ "( 1.1 NAME 'a' SUP b )", "( 1.2 NAME 'b' SUP a )" };
 	const auto s = ldap::server_schema::parse(types, {});
 	CHECK(s.syntax_of(*s.find_attribute("a")) == nullptr);
+	CHECK(s.ordering_of(*s.find_attribute("a")) == nullptr);
+	CHECK(s.substr_of(*s.find_attribute("a")) == nullptr);
 }
 
 namespace {

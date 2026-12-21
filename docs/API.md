@@ -1301,9 +1301,10 @@ itself needs only ICU.
 
 - `jhetz/ldap/schema.hpp` (#13): runtime schema validation. A lenient
   RFC 4512 parser for the subschema's attributeTypes / objectClasses /
-  dITContentRules (a definition that does not parse, or is not UTF-8, is skipped and
-  counted), `server_schema` (`syntax_of()` and `equality_of()` follow SUP to the
-  inherited SYNTAX and EQUALITY), `validate<T>(schema)` listing every issue (unknown
+  dITContentRules / matchingRules / ldapSyntaxes (a definition that does not parse, or is not UTF-8, is skipped and
+  counted), `server_schema` (`syntax_of()`, `equality_of()`,
+  `ordering_of()` and `substr_of()` follow SUP to the inherited SYNTAX,
+  EQUALITY, ORDERING and SUBSTR), `validate<T>(schema)` listing every issue (unknown
   attribute or object class, syntax the member's type cannot read, a
   writable member on a NO-USER-MODIFICATION attribute; single member on a
   multi-valued attribute as a warning; MUST attributes of the declared
@@ -1327,12 +1328,17 @@ itself needs only ICU.
   is extensibleObject or a class or superclass is not defined),
   `server_schema::skipped_for_syntax(name)` (an attribute type defined
   but skipped because its SYNTAX is not a numeric OID),
-  `attribute_type` with `usage` (`attribute_usage`),
-  `object_class_description` with `sup`, `kind` (`object_class_kind`), `must`
-  and `may`, `dit_content_rule` (`obsolete`, `aux`, `must`, `may`, `precluded`: RFC
+  `attribute_type` with every field of RFC 4512 4.1.2 but the extensions
+  (`desc`, `obsolete`, `ordering`, `substr`, `collective`, `usage`
+  (`attribute_usage`), ...), `object_class_description` with `desc`,
+  `obsolete`, `sup`, `kind` (`object_class_kind`), `must` and `may`, `dit_content_rule` (`desc`, `obsolete`, `aux`, `must`, `may`, `precluded`: RFC
   4512 4.1.6; `parse_dit_content_rule`,
-  `server_schema::find_dit_content_rule(class_oid)`); the free
-  `ldap::load_schema` (which reads dITContentRules too) (directory.hpp) and
+  `server_schema::find_dit_content_rule(class_oid)`), `matching_rule`
+  (`parse_matching_rule`, `server_schema::find_matching_rule(name)`),
+  `ldap_syntax` (`parse_ldap_syntax`, `server_schema::find_syntax(oid)`), and
+  every definition in the server's order: `server_schema::attributes()`,
+  `object_classes()`, `dit_content_rules()`, `matching_rules()`, `syntaxes()`; the free
+  `ldap::load_schema` (which reads all five) (directory.hpp) and
   `repository_options::schema_check = schema_check::on_first_use`; a
   connection keeps no schema cache.
   A `std::string` or `std::pmr::string` member on a binary

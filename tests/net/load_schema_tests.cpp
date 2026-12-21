@@ -60,7 +60,9 @@ auto subschema(std::int32_t id) -> ldap::message
 				"( 2.5.18.2 NAME 'modifyTimestamp' SYNTAX 1.3.6.1.4.1.1466.115.121.1.24 SINGLE-VALUE "
 				"NO-USER-MODIFICATION )",
 				"not a definition" } },
-			{ "objectClasses", { "( 2.16.840.1.113730.3.2.2 NAME 'inetOrgPerson' STRUCTURAL )" } } } } };
+			{ "objectClasses", { "( 2.16.840.1.113730.3.2.2 NAME 'inetOrgPerson' STRUCTURAL )" } },
+			{ "matchingRules", { "( 2.5.13.2 NAME 'caseIgnoreMatch' SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 )" } },
+			{ "ldapSyntaxes", { "( 1.3.6.1.4.1.1466.115.121.1.15 DESC 'Directory String' )" } } } } };
 }
 
 }// namespace
@@ -73,6 +75,8 @@ TEST_CASE("load_schema: reads the subschema named by the root DSE", "[net][schem
 	REQUIRE(s.has_value());
 	CHECK(s->attribute_count() == 5);
 	CHECK(s->skipped() == 1);
+	CHECK(s->find_matching_rule("caseIgnoreMatch") != nullptr);
+	CHECK(s->find_syntax(ldap::syntax::directory_string) != nullptr);
 	CHECK(ldap::validate<account>(*s).ok());
 	m.check_server();
 	REQUIRE(m.log.received.size() == 2);
@@ -83,7 +87,9 @@ TEST_CASE("load_schema: reads the subschema named by the root DSE", "[net][schem
 	const auto &sub = std::get<ldap::search_request>(m.log.received[1].op);
 	CHECK(sub.base_object == "cn=Subschema");
 	CHECK(sub.filter.to_string() == "(objectClass=subschema)");
-	CHECK(sub.attributes == ldap::string_list{ "attributeTypes", "objectClasses", "dITContentRules" });
+	CHECK(
+	  sub.attributes
+	  == ldap::string_list{ "attributeTypes", "objectClasses", "dITContentRules", "matchingRules", "ldapSyntaxes" });
 }
 
 TEST_CASE("load_schema: on a connection copy gone before the task runs", "[net][schema]")

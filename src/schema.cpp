@@ -150,7 +150,7 @@ namespace {
 
 	// Which definition parse_definition reads: an object class's SUP is
 	// an oidlist (oids), an attribute type's one oid.
-	enum class definition_kind { attribute_type, object_class, dit_content_rule };
+	enum class definition_kind { attribute_type, object_class, dit_content_rule, matching_rule, ldap_syntax };
 
 	// A keyword's argument (a word, a quoted string, or a list) appended to
 	// `values`; with `oidlist`, "cn$sn" is read as a list.
@@ -249,7 +249,9 @@ namespace {
 			}
 			std::vector<std::string> values;
 			if (!is_flag(k->text)) {
-				const bool oidlist = kind != definition_kind::attribute_type && is_oidlist_keyword(k->text);
+				const bool oidlist =
+				  (kind == definition_kind::object_class || kind == definition_kind::dit_content_rule)
+				  && is_oidlist_keyword(k->text);
 				if (auto r = read_values(lx, values, oidlist); !r) {
 					return std::unexpected(std::move(r.error()));
 				}
@@ -333,6 +335,28 @@ namespace {
 		return attribute_usage::user_applications;
 	}
 
+	// A keyword's first value; nullopt without the keyword.
+	auto first_value(const definition &d, std::string_view keyword) -> std::optional<std::string>
+	{
+		const auto *values = d.get(keyword);
+		return values != nullptr && !values->empty() ? std::optional(values->front()) : std::nullopt;
+	}
+
+	// SYNTAX noidlen (RFC 4512 section 4.1.2) without its length; nullopt
+	// without the keyword.
+	auto syntax_field(const definition &d) -> result<std::optional<std::string>>
+	{
+		auto text = first_value(d, "SYNTAX");
+		if (!text) {
+			return std::nullopt;
+		}
+		auto oid = strip_length(*text);
+		if (!oid || !detail::is_numericoid(*oid)) {
+			return fail(client_errc::decode_error, "schema: SYNTAX is not a numeric OID");
+		}
+		return oid;
+	}
+
 	// The attribute type of a definition that parsed; fails only for its
 	// SYNTAX (server_schema::parse remembers those definitions' names).
 	auto to_attribute_type(definition &&d) -> result<attribute_type>
@@ -340,20 +364,19 @@ namespace {
 		attribute_type a;
 		a.oid = std::move(d.oid);
 		a.names = valid_names(d.get("NAME"));
-		if (const auto *s = d.get("SUP"); s && !s->empty()) {
-			a.sup = s->front();
+		a.desc = first_value(d, "DESC");
+		a.obsolete = d.has("OBSOLETE");
+		a.sup = first_value(d, "SUP");
+		a.equality = first_value(d, "EQUALITY");
+		a.ordering = first_value(d, "ORDERING");
+		a.substr = first_value(d, "SUBSTR");
+		auto syntax = syntax_field(d);
+		if (!syntax) {
+			return std::unexpected(std::move(syntax.error()));
 		}
-		if (const auto *s = d.get("EQUALITY"); s && !s->empty()) {
-			a.equality = s->front();
-		}
-		// SYNTAX noidlen (RFC 4512 section 4.1.2).
-		if (const auto *s = d.get("SYNTAX"); s && !s->empty()) {
-			a.syntax = strip_length(s->front());
-			if (!a.syntax || !detail::is_numericoid(*a.syntax)) {
-				return fail(client_errc::decode_error, "schema: SYNTAX is not a numeric OID");
-			}
-		}
+		a.syntax = std::move(*syntax);
 		a.single_value = d.has("SINGLE-VALUE");
+		a.collective = d.has("COLLECTIVE");
 		a.no_user_modification = d.has("NO-USER-MODIFICATION");
 		if (const auto *s = d.get("USAGE"); s && !s->empty()) {
 			a.usage = usage_of(s->front());
@@ -374,6 +397,8 @@ auto parse_object_class(std::string_view text) -> result<object_class_descriptio
 		object_class_description c;
 		c.oid = std::move(d.oid);
 		c.names = valid_names(d.get("NAME"));
+		c.desc = first_value(d, "DESC");
+		c.obsolete = d.has("OBSOLETE");
 		c.sup = valid_oids(d.get("SUP"));
 		// RFC 4512 4.1.1: one kind, STRUCTURAL by default; the first wins
 		// if a server writes several.
@@ -402,6 +427,7 @@ auto parse_dit_content_rule(std::string_view text) -> result<dit_content_rule>
 	return parse_definition(text, definition_kind::dit_content_rule).transform([](definition &&d) {
 		return dit_content_rule{ .oid = std::move(d.oid),
 			.names = valid_names(d.get("NAME")),
+			.desc = first_value(d, "DESC"),
 			.obsolete = d.has("OBSOLETE"),
 			.aux = valid_oids(d.get("AUX")),
 			.must = valid_oids(d.get("MUST")),
@@ -410,11 +436,35 @@ auto parse_dit_content_rule(std::string_view text) -> result<dit_content_rule>
 	});
 }
 
-// Public API, subschema attribute order (RFC 4512 4.2).
+auto parse_matching_rule(std::string_view text) -> result<matching_rule>
+{
+	return parse_definition(text, definition_kind::matching_rule).and_then([](definition &&d) -> result<matching_rule> {
+		auto syntax = syntax_field(d);
+		if (!syntax) {
+			return std::unexpected(std::move(syntax.error()));
+		}
+		return matching_rule{ .oid = std::move(d.oid),
+			.names = valid_names(d.get("NAME")),
+			.desc = first_value(d, "DESC"),
+			.obsolete = d.has("OBSOLETE"),
+			.syntax = std::move(*syntax) };
+	});
+}
+
+auto parse_ldap_syntax(std::string_view text) -> result<ldap_syntax>
+{
+	return parse_definition(text, definition_kind::ldap_syntax).transform([](definition &&d) {
+		return ldap_syntax{ .oid = std::move(d.oid), .desc = first_value(d, "DESC") };
+	});
+}
+
+// Public API: the subschema's attributes (RFC 4512 4.2).
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 auto server_schema::parse(std::span<const std::pmr::string> attribute_types,
   std::span<const std::pmr::string> object_classes,
-  std::span<const std::pmr::string> dit_content_rules) -> server_schema
+  std::span<const std::pmr::string> dit_content_rules,
+  std::span<const std::pmr::string> matching_rules,
+  std::span<const std::pmr::string> ldap_syntaxes) -> server_schema
 {
 	server_schema s;
 	for (const auto &text : attribute_types) {
@@ -465,6 +515,28 @@ auto server_schema::parse(std::span<const std::pmr::string> attribute_types,
 		s.rule_index_.emplace(r->oid, s.rules_.size());
 		s.rules_.push_back(std::move(*r));
 	}
+	for (const auto &text : matching_rules) {
+		auto r = parse_matching_rule(text);
+		if (!r) {
+			++s.skipped_;
+			continue;
+		}
+		const std::size_t i = s.matching_rules_.size();
+		s.matching_rule_index_.emplace(r->oid, i);
+		for (const auto &n : r->names) {
+			s.matching_rule_index_.emplace(n, i);
+		}
+		s.matching_rules_.push_back(std::move(*r));
+	}
+	for (const auto &text : ldap_syntaxes) {
+		auto x = parse_ldap_syntax(text);
+		if (!x) {
+			++s.skipped_;
+			continue;
+		}
+		s.syntax_index_.emplace(x->oid, s.syntaxes_.size());
+		s.syntaxes_.push_back(std::move(*x));
+	}
 	return s;
 }
 
@@ -484,6 +556,18 @@ auto server_schema::find_dit_content_rule(std::string_view class_oid) const noex
 {
 	const auto it = rule_index_.find(class_oid);
 	return it == rule_index_.end() ? nullptr : &rules_[it->second];
+}
+
+auto server_schema::find_matching_rule(std::string_view name) const noexcept -> const matching_rule *
+{
+	const auto it = matching_rule_index_.find(name);
+	return it == matching_rule_index_.end() ? nullptr : &matching_rules_[it->second];
+}
+
+auto server_schema::find_syntax(std::string_view oid) const noexcept -> const ldap_syntax *
+{
+	const auto it = syntax_index_.find(oid);
+	return it == syntax_index_.end() ? nullptr : &syntaxes_[it->second];
 }
 
 auto server_schema::skipped_for_syntax(std::string_view name) const noexcept -> bool
@@ -527,6 +611,16 @@ auto detail::declares_equality(const server_schema &s) noexcept -> bool { return
 auto server_schema::equality_of(const attribute_type &a) const noexcept -> const std::string *
 {
 	return inherited(*this, a, &attribute_type::equality);
+}
+
+auto server_schema::ordering_of(const attribute_type &a) const noexcept -> const std::string *
+{
+	return inherited(*this, a, &attribute_type::ordering);
+}
+
+auto server_schema::substr_of(const attribute_type &a) const noexcept -> const std::string *
+{
+	return inherited(*this, a, &attribute_type::substr);
 }
 
 // ---------------------------------------------------------------- report

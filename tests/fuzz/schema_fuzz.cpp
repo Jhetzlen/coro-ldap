@@ -33,7 +33,7 @@ void check_multi(std::string_view text)
 			parsed.push_back(std::move(*lc));
 		}
 	}
-	const auto multi = ldap::server_schema::parse(lines, lines, lines);
+	const auto multi = ldap::server_schema::parse(lines, lines, lines, lines, lines);
 	std::vector<const char *> declared;
 	std::vector<ldap::detail::field_use> fields;
 	for (const auto &pc : parsed) {
@@ -107,6 +107,11 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t siz
 		check(!c, "what parses as an object class parses as a DIT content rule");
 	}
 
+	const auto m = ldap::parse_matching_rule(text);
+	check(m.has_value() == a.has_value(), "a matching rule parses exactly when an attribute type does");
+	const auto x = ldap::parse_ldap_syntax(text);
+	check(!a || x.has_value(), "what parses as an attribute type parses as a syntax");
+
 	const std::pmr::vector<std::pmr::string> values{ std::pmr::string(text) };
 	const auto s = ldap::server_schema::parse(values, values);
 	if (a) {
@@ -116,6 +121,8 @@ extern "C" auto LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t siz
 			check(s.find_attribute(n) != nullptr, "s.find_attribute(n) != nullptr");
 		}
 		(void)s.syntax_of(*found);
+		(void)s.ordering_of(*found);
+		(void)s.substr_of(*found);
 		check(s.find_object_class(c->oid) != nullptr, "s.find_object_class(c->oid) != nullptr");
 		check(s.skipped() == 0, "s.skipped() == 0");
 	} else {

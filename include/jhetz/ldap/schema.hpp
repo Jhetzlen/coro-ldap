@@ -23,15 +23,21 @@ namespace jhetz::ldap {
 // RFC 4512 section 4.1.2 AttributeUsage.
 enum class attribute_usage { user_applications, directory_operation, distributed_operation, dsa_operation };
 
+// RFC 4512 section 4.1.2, in its field order.
 struct attribute_type
 {
 	std::string oid{};
 	std::vector<std::string> names{};
+	std::optional<std::string> desc{};
+	bool obsolete = false;
 	std::optional<std::string> sup{};// name or OID
-	// name or OID, as the server wrote it
+	// The matching rules: name or OID, as the server wrote it.
 	std::optional<std::string> equality{};
+	std::optional<std::string> ordering{};
+	std::optional<std::string> substr{};
 	std::optional<std::string> syntax{};// OID, {length} removed
 	bool single_value = false;
+	bool collective = false;
 	bool no_user_modification = false;
 	attribute_usage usage = attribute_usage::user_applications;
 };
@@ -44,6 +50,8 @@ struct object_class_description
 {
 	std::string oid{};
 	std::vector<std::string> names{};
+	std::optional<std::string> desc{};
+	bool obsolete = false;
 	std::vector<std::string> sup{};
 	object_class_kind kind = object_class_kind::structural;
 	std::vector<std::string> must{};
@@ -55,6 +63,7 @@ struct dit_content_rule
 {
 	std::string oid{};// the structural object class's
 	std::vector<std::string> names{};
+	std::optional<std::string> desc{};
 	bool obsolete = false;// OBSOLETE: validate ignores it
 	std::vector<std::string> aux{};
 	std::vector<std::string> must{};
@@ -62,10 +71,29 @@ struct dit_content_rule
 	std::vector<std::string> precluded{};// NOT
 };
 
+// RFC 4512 section 4.1.3.
+struct matching_rule
+{
+	std::string oid{};
+	std::vector<std::string> names{};
+	std::optional<std::string> desc{};
+	bool obsolete = false;
+	std::optional<std::string> syntax{};// the assertion syntax's OID
+};
+
+// RFC 4512 section 4.1.5.
+struct ldap_syntax
+{
+	std::string oid{};
+	std::optional<std::string> desc{};
+};
+
 // One definition each; errors are decode_error with the reason.
 [[nodiscard]] auto parse_attribute_type(std::string_view text) -> result<attribute_type>;
 [[nodiscard]] auto parse_object_class(std::string_view text) -> result<object_class_description>;
 [[nodiscard]] auto parse_dit_content_rule(std::string_view text) -> result<dit_content_rule>;
+[[nodiscard]] auto parse_matching_rule(std::string_view text) -> result<matching_rule>;
+[[nodiscard]] auto parse_ldap_syntax(std::string_view text) -> result<ldap_syntax>;
 
 class server_schema;
 namespace detail {
@@ -79,13 +107,25 @@ class server_schema
 	// Unparseable definitions are skipped and counted.
 	[[nodiscard]] static auto parse(std::span<const std::pmr::string> attribute_types,
 	  std::span<const std::pmr::string> object_classes,
-	  std::span<const std::pmr::string> dit_content_rules = {}) -> server_schema;
+	  std::span<const std::pmr::string> dit_content_rules = {},
+	  std::span<const std::pmr::string> matching_rules = {},
+	  std::span<const std::pmr::string> ldap_syntaxes = {}) -> server_schema;
 
 	// By any NAME (case-insensitive) or OID, options ignored; nullptr if unknown.
 	[[nodiscard]] auto find_attribute(std::string_view name) const noexcept -> const attribute_type *;
 	[[nodiscard]] auto find_object_class(std::string_view name) const noexcept -> const object_class_description *;
 	// nullptr if the server publishes none.
 	[[nodiscard]] auto find_dit_content_rule(std::string_view class_oid) const noexcept -> const dit_content_rule *;
+	// By any NAME (case-insensitive) or OID; nullptr if unknown.
+	[[nodiscard]] auto find_matching_rule(std::string_view name) const noexcept -> const matching_rule *;
+	// By OID; nullptr if unknown.
+	[[nodiscard]] auto find_syntax(std::string_view oid) const noexcept -> const ldap_syntax *;
+	// Every definition that parsed, in the server's order.
+	[[nodiscard]] auto attributes() const noexcept -> std::span<const attribute_type> { return attributes_; }
+	[[nodiscard]] auto object_classes() const noexcept -> std::span<const object_class_description> { return classes_; }
+	[[nodiscard]] auto dit_content_rules() const noexcept -> std::span<const dit_content_rule> { return rules_; }
+	[[nodiscard]] auto matching_rules() const noexcept -> std::span<const matching_rule> { return matching_rules_; }
+	[[nodiscard]] auto syntaxes() const noexcept -> std::span<const ldap_syntax> { return syntaxes_; }
 	// The attribute's SYNTAX, or its supertypes'; nullptr if none. Points into
 	// `a` or the schema.
 	[[nodiscard]] auto syntax_of(const attribute_type &a) const noexcept -> const std::string *;
@@ -93,6 +133,12 @@ class server_schema
 	// The attribute's EQUALITY, or its supertypes'; nullptr if none.
 	[[nodiscard]] auto equality_of(const attribute_type &a) const noexcept -> const std::string *;
 	auto equality_of(const attribute_type &&) const -> const std::string * = delete;
+	// The attribute's ORDERING, or its supertypes'; nullptr if none.
+	[[nodiscard]] auto ordering_of(const attribute_type &a) const noexcept -> const std::string *;
+	auto ordering_of(const attribute_type &&) const -> const std::string * = delete;
+	// The attribute's SUBSTR, or its supertypes'; nullptr if none.
+	[[nodiscard]] auto substr_of(const attribute_type &a) const noexcept -> const std::string *;
+	auto substr_of(const attribute_type &&) const -> const std::string * = delete;
 	// Defined by the server but skipped because its SYNTAX is not a numeric OID.
 	[[nodiscard]] auto skipped_for_syntax(std::string_view name) const noexcept -> bool;
 
@@ -105,11 +151,15 @@ class server_schema
 	std::vector<attribute_type> attributes_{};
 	std::vector<object_class_description> classes_{};
 	std::vector<dit_content_rule> rules_{};
+	std::vector<matching_rule> matching_rules_{};
+	std::vector<ldap_syntax> syntaxes_{};
 	// Name / OID -> index; the first definition wins.
 	using name_index = std::unordered_map<std::string, std::size_t, detail::ci_hash, detail::ci_equal>;
 	name_index attribute_index_{};
 	name_index class_index_{};
 	name_index rule_index_{};// by OID only
+	name_index matching_rule_index_{};
+	name_index syntax_index_{};// by OID only
 	std::unordered_set<std::string, detail::ci_hash, detail::ci_equal> bad_syntax_{};
 	std::size_t skipped_ = 0;
 	bool declares_equality_ = false;

@@ -7,6 +7,11 @@ package matches only the same minor version (`find_package(jhetz_ldap 0.4)`,
 
 ## Unreleased
 
+### Added
+
+- `attribute_type` has `desc`, `obsolete`, `ordering`, `substr` and `collective`, `object_class_description` has `desc` and `obsolete`, and `server_schema::ordering_of()` and `substr_of()` give an attribute's ORDERING and SUBSTR rule, inherited through SUP as `equality_of()` does.
+- `server_schema` has the server's matching rules and syntaxes (`matching_rule`, `ldap_syntax`, `find_matching_rule()`, `find_syntax()`), which `load_schema` now reads too, and lists every definition: `attributes()`, `object_classes()`, `dit_content_rules()`, `matching_rules()`, `syntaxes()`. `dit_content_rule` has `desc`.
+
 ### Fixed
 
 - What a server sends right before it resets the connection (a Notice of Disconnection, a TLS alert) is read before the reset is reported; an operation waiting for its response could fail with `connection_reset` and lose it (fixed in cppalliance/corosio#478).

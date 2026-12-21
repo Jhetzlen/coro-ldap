@@ -2089,24 +2089,29 @@ literal, allocation failure) may throw.
 **Runtime (optional):** read the server's subschema entry (RFC 4512) once per
 connection and check descriptors against it.
 
-Parsing is minimal, only what the checks below need:
-- `attributeTypes`: `NAME` (all aliases), `SUP`, `EQUALITY`, `SYNTAX`,
-  `SINGLE-VALUE`, `NO-USER-MODIFICATION`, `USAGE`. `SUP` is followed to inherit
+The definitions are parsed whole, but for the extensions; the checks below
+use part of them, the rest is for applications (a schema browser, picking
+the attributes a substring search can use):
+- `attributeTypes`: `NAME` (all aliases), `DESC`, `OBSOLETE`, `SUP`,
+  `EQUALITY`, `ORDERING`, `SUBSTR`, `SYNTAX`, `SINGLE-VALUE`, `COLLECTIVE`,
+  `NO-USER-MODIFICATION`, `USAGE`. `SUP` is followed to inherit
   `SYNTAX` and `EQUALITY`, because many common attributes (`cn`, `sn`, …)
-  only declare `SUP name`. `EQUALITY` drives
+  only declare `SUP name`; so are `ORDERING` and `SUBSTR` (`ordering_of()`,
+  `substr_of()`). `EQUALITY` drives
   `distinguished_name_match(a, b, schema)` (section 1).
-- `objectClasses`: `NAME`, `SUP`, the kind (`ABSTRACT`, `STRUCTURAL`,
+- `objectClasses`: `NAME`, `DESC`, `OBSOLETE`, `SUP`, the kind (`ABSTRACT`, `STRUCTURAL`,
   `AUXILIARY`; STRUCTURAL when none is given, RFC 4512 4.1.1), `MUST` and
   `MAY` (`object_class_description`, in the RFC's field order). `SUP` is followed
   to inherit `MUST` (RFC 4512 2.4); entries that are not oids are dropped,
   like NAMEs that are not descriptors.
 - `dITContentRules` (RFC 4512 4.1.6): the OID (the structural class's),
-  `NAME`, `AUX`, `MUST`, `MAY` and `NOT` (`dit_content_rule`, `NOT` as
-  `precluded`), indexed by OID. `load_schema` asks for them with the
-  other two.
-- Everything else (`ORDERING`, `SUBSTR`, matching rule definitions,
-  extensions)
-  is skipped. Unparseable definitions are skipped, not fatal.
+  `NAME`, `DESC`, `OBSOLETE`, `AUX`, `MUST`, `MAY` and `NOT`
+  (`dit_content_rule`, `NOT` as `precluded`), indexed by OID.
+- `matchingRules` (4.1.3): `NAME`, `DESC`, `OBSOLETE`, `SYNTAX`
+  (`matching_rule`), and `ldapSyntaxes` (4.1.5): `DESC` (`ldap_syntax`). No
+  check uses them. `load_schema` asks for all five.
+- Everything else (`matchingRuleUse`, `nameForms`, `dITStructureRules`,
+  extensions) is skipped. Unparseable definitions are skipped, not fatal.
 
 ```cpp
 ldap::result<ldap::server_schema> s = co_await ldap::load_schema(conn);   // directory.hpp
