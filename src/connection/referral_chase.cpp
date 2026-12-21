@@ -250,11 +250,14 @@ namespace {
 	auto ask(const chase_state &st, const url &server, std::size_t depth) -> capy::task<result<connection>>
 	{
 		auto [ec, c] = co_await net::detail::bounded(as_results(st.connector(server, depth)), st.deadline);
+		// First: a timeout keeps the connector's own (canceled) answer in `c`.
+		if (ec == capy::cond::timeout) {
+			co_return fail(ec, "referral connector: the chase's timeout was spent");
+		}
 		if (c) {
 			co_return std::move(*c);
 		}
-		co_return fail(
-		  ec ? ec : make_error_code(capy::error::timeout), "referral connector: the chase's timeout was spent");
+		co_return fail(ec ? ec : make_error_code(capy::error::canceled), "referral connector");
 	}
 
 	// A URI that passed the checks made before the connector is asked: its

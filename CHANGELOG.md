@@ -7,6 +7,14 @@ package matches only the same minor version (`find_package(jhetz_ldap 0.4)`,
 
 ## Unreleased
 
+### Fixed
+
+- What a server sends right before it resets the connection (a Notice of Disconnection, a TLS alert) is read before the reset is reported; an operation waiting for its response could fail with `connection_reset` and lose it (fixed in cppalliance/corosio#478).
+
+### Changed
+
+- Needs newer Capy and Corosio: Capy 098c832e and Corosio cc513727 (2026-12-21), pinned in `CMakeLists.txt` and the vcpkg ports and Conan recipes (`capy/cci.20261221`, `corosio/cci.20261221`). An installed Capy or Corosio found by `find_package` must be at least that recent.
+
 ## 0.4.1 (2026-12-09)
 
 ### Changed
