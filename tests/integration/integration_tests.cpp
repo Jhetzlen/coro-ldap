@@ -716,6 +716,20 @@ TEST_CASE("integration: typed search with the server's schema", "[integration][m
 	REQUIRE(s.has_value());
 	CHECK(s->attribute_count() > 100);
 	CHECK(s->skipped() == 0);// every SYNTAX a numeric OID (RFC 4512 noidlen)
+	const auto *cn = s->find_attribute("cn");
+	REQUIRE(cn != nullptr);
+	CHECK(cn->desc.has_value());
+	CHECK_FALSE(cn->obsolete);
+	REQUIRE(s->substr_of(*cn) != nullptr);// from its supertype, name
+	CHECK(*s->substr_of(*cn) == "caseIgnoreSubstringsMatch");
+	CHECK(s->find_matching_rule(*s->substr_of(*cn)) != nullptr);
+	REQUIRE(s->syntax_of(*cn) != nullptr);
+	REQUIRE(s->find_syntax(*s->syntax_of(*cn)) != nullptr);
+	CHECK(s->find_syntax(*s->syntax_of(*cn))->desc == "Directory String");
+	const auto *created = s->find_attribute("createTimestamp");
+	REQUIRE(created != nullptr);
+	REQUIRE(s->ordering_of(*created) != nullptr);
+	CHECK(*s->ordering_of(*created) == "generalizedTimeOrderingMatch");
 	const auto report = ldap::validate<person>(*s);
 	INFO(report.to_string());
 	CHECK(report.ok());

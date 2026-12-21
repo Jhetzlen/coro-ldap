@@ -4,7 +4,9 @@
 #include "client/lease_retry.hpp"
 #include "format_util.hpp"
 
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace jhetz::ldap {
@@ -40,11 +42,13 @@ auto detail::subschema_request(const result<search_result> &root) -> result<subs
 		return fail(
 		  client_errc::invalid_dn, quoted(context + ": the root DSE names an invalid subschemaSubentry: ", where));
 	}
-	return subschema_search{ .request = { .base = std::move(*base),
-							   .scope = search_scope::base_object,
-							   .filter = filters::attr("objectClass") == "subschema",
-							   .attributes = { "attributeTypes", "objectClasses", "dITContentRules" } },
-		.where = std::move(where) };
+	return subschema_search{
+		.request = { .base = std::move(*base),
+		  .scope = search_scope::base_object,
+		  .filter = filters::attr("objectClass") == "subschema",
+		  .attributes = { "attributeTypes", "objectClasses", "dITContentRules", "matchingRules", "ldapSyntaxes" } },
+		.where = std::move(where)
+	};
 }
 
 auto detail::subschema_of(result<search_result> sub, std::string_view where) -> result<server_schema>
@@ -59,13 +63,17 @@ auto detail::subschema_of(result<search_result> sub, std::string_view where) -> 
 	if (sub->entries.empty()) {
 		return fail(errc::no_such_object, quoted(context + ": no subschema entry at ", where));
 	}
-	static const std::pmr::vector<std::pmr::string> none;
-	const entry &e = sub->entries.front();
-	const auto *types = e.find("attributeTypes");
-	const auto *classes = e.find("objectClasses");
-	const auto *rules = e.find("dITContentRules");
-	return server_schema::parse(
-	  types != nullptr ? *types : none, classes != nullptr ? *classes : none, rules != nullptr ? *rules : none);
+	const auto values = [&e = sub->entries.front()](std::string_view name) -> std::span<const std::pmr::string> {
+		if (const auto *v = e.find(name)) {
+			return *v;
+		}
+		return {};
+	};
+	return server_schema::parse(values("attributeTypes"),
+	  values("objectClasses"),
+	  values("dITContentRules"),
+	  values("matchingRules"),
+	  values("ldapSyntaxes"));
 }
 
 auto detail::search_error(const search_result &r, std::string_view context) -> error
