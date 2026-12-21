@@ -2257,6 +2257,34 @@ TEST_CASE("connection: a notice of disconnection fails every outstanding operati
 	CHECK_THAT(std::string(later.error().context), ContainsSubstring("notice of disconnection"));
 }
 
+// Needs Corosio's fix of cppalliance/corosio#478: a parked read completed with
+// the reset before the bytes that came ahead of it.
+TEST_CASE("connection: a notice of disconnection right before a reset is still read", "[net][connection][mux]")
+{
+	skip_unless_linux_loopback();// Windows may drop received data on a reset
+	tcp_mock_ldap m;
+	m.serve({ step{} });// reads the search, never answers
+	outcome<ldap::result<ldap::search_result>> search;
+	spawn(m.ioc, m.conn.search(people_search()), search);
+	drive_until(m.ioc, [&m] { return m.server.done(); });
+	m.ioc.poll();// the client's read is parked
+	m.ioc.restart();
+	REQUIRE_FALSE(search.done());
+
+	// Both arrive while the io_context does not run: it sees them at once.
+	REQUIRE(raw_send(m.peer.native_handle(),
+	  bytes_of(ldap::message{ 0,
+		ldap::extended_response{
+		  ldap::ldap_result{ 52, "", "shutting down" }, std::string(ldap::notice_of_disconnection_oid) } })));
+	REQUIRE_FALSE(m.peer.set_option(corosio::socket_option::linger(true, 0)));
+	m.peer.close();
+
+	drive_until(m.ioc, [&search] { return search.done(); });
+	REQUIRE_FALSE(search.get().has_value());
+	CHECK(search.get().error().code == errc::unavailable);
+	CHECK(search.get().error().diagnostic_message == "shutting down");
+}
+
 TEST_CASE("connection: an idle connection leaves the io_context free to stop", "[net][connection][mux]")
 {
 	mock_ldap m;

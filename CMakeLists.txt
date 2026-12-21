@@ -223,13 +223,13 @@ if(JHETZ_LDAP_BUILD_NET)
     # pinned commits (SYSTEM headers).
     FetchContent_Declare(capy
         GIT_REPOSITORY https://github.com/cppalliance/capy.git
-        GIT_TAG 607c901cd70b76940b3023ba7d9ea6026e6986fc
+        GIT_TAG 098c832e9d45d1925105bc63343e2780814ff867
         SYSTEM
         FIND_PACKAGE_ARGS NAMES boost_capy CONFIG
     )
     FetchContent_Declare(corosio
         GIT_REPOSITORY https://github.com/cppalliance/corosio.git
-        GIT_TAG 835606d8e41809b3f5797d41b92eb5beb9e6ea3c
+        GIT_TAG cc513727eaca39ef74c331781fb521113377c345
         SYSTEM
         FIND_PACKAGE_ARGS NAMES boost_corosio CONFIG
     )

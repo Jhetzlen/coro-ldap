@@ -56,10 +56,13 @@ class JhetzLdapConan(ConanFile):
     def requirements(self):
         self.requires("icu/[>=74 <80]")
         if self.options.net:
-            # 0.4.0 and earlier build against the older Capy and Corosio.
-            old = Version(self.version) <= "0.4.0"
-            corosio = "cci.20261120" if old else "cci.20261208"
-            capy = "cci.20261119" if old else "cci.20261208"
+            # Each release builds against the Capy and Corosio it pins.
+            if Version(self.version) <= "0.4.0":
+                corosio, capy = "cci.20261120", "cci.20261119"
+            elif Version(self.version) <= "0.4.1":
+                corosio, capy = "cci.20261208", "cci.20261208"
+            else:
+                corosio, capy = "cci.20261221", "cci.20261221"
             self.requires(f"corosio/{corosio}", transitive_headers=True, transitive_libs=True)
             self.requires(f"capy/{capy}", transitive_headers=True, transitive_libs=True)
             self.requires("openssl/[>=3 <4]")

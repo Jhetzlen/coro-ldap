@@ -5,3 +5,6 @@ sources:
   "cci.20261208":
     url: "https://github.com/cppalliance/corosio/archive/835606d8e41809b3f5797d41b92eb5beb9e6ea3c.tar.gz"
     sha256: "b36c9b09bbc46df9d7c15193b67a08820e33ee9a90218568b85c75747365e172"
+  "cci.20261221":
+    url: "https://github.com/cppalliance/corosio/archive/cc513727eaca39ef74c331781fb521113377c345.tar.gz"
+    sha256: "b6f4ecebf5908f9c5a56318656ecd149620a6587a6341928383a80aabf8aa0b1"
