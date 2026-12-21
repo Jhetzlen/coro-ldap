@@ -167,11 +167,9 @@ still come from `PATH`. With DLLs, `jhetz_ldap_alloc_tests`' replaced
 `operator new` does not see the allocations made inside `jhetz_ldap_core`
 (each DLL has its own), so it checks less there. The same per-module
 copies hold for the dependencies' inline variables, so never compare their
-addresses: Capy's `executor_ref ==` compares its per-type vtables (inline
-variables) by address, and an `executor_ref` made in the application never
-equals one made in our DLL. `on_strand()` (`src/strand_util.hpp`) compares
-the strands through `executor_ref::target()`, whose type check compares
-`type_info`s by value.
+addresses. Capy's `executor_ref ==` is safe: it compares the executors' types
+by `type_info`, so `on_strand()` (`src/strand_util.hpp`) recognises our
+strand in an `executor_ref` made in the application.
 
 ## Windows
 
