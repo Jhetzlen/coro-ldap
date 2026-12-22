@@ -19,19 +19,9 @@ on:
       - "packaging/vcpkg/**"
       - ".github/badges.py"
       - ".github/publish_badges.sh"
+  # No paths filter: main requires these checks, and a check that never runs
+  # blocks the merge.
   pull_request:
-    paths:
-      - "CMakeLists.txt"
-      - "cmake/**"
-      - "include/**"
-      - "src/**"
-      - "tests/**"
-      - "examples/**"
-      - ".github/workflows/windows.yml"
-      - ".github/vcpkg/**"
-      - "packaging/vcpkg/**"
-      - ".github/badges.py"
-      - ".github/publish_badges.sh"
   workflow_dispatch:
 
 # A newer push to a PR cancels the older run; runs on main all finish, so
