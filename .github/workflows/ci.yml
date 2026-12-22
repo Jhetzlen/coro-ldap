@@ -15,17 +15,9 @@ on:
       - ".github/workflows/ci.yml"
       - ".github/badges.py"
       - ".github/publish_badges.sh"
+  # No paths filter: main requires these checks, and a check that never runs
+  # blocks the merge.
   pull_request:
-    paths:
-      - "CMakeLists.txt"
-      - "cmake/**"
-      - "include/**"
-      - "src/**"
-      - "tests/**"
-      - "examples/**"
-      - ".github/workflows/ci.yml"
-      - ".github/badges.py"
-      - ".github/publish_badges.sh"
   workflow_dispatch:
 
 # A newer push to the same branch or PR cancels the older run.
