@@ -2,10 +2,17 @@
 
 The version comes from `project(jhetz_ldap VERSION ...)` in `CMakeLists.txt`.
 While it is 0.x, a minor version may break the API, and the installed
-package matches only the same minor version (`find_package(jhetz_ldap 0.4)`,
+package matches only the same minor version (`find_package(jhetz_ldap 0.5)`,
 `SameMinorVersion`).
 
-## Unreleased
+## 0.5.0 (2026-12-22)
+
+### Breaking
+
+- A `referral_connector` returns a `connection` instead of a `connection *`; an empty one skips the URI, as null did.
+- `client_observer`'s hooks are `noexcept`, so overrides must be too, and its copy and move operations are protected.
+- `chase_search`, `chase_compare`, and `ad::change_password` and `ad::reset_password` over a connection take the `connection` by value (another handle to the same session): the task no longer needs the caller's handle to outlive it, and a temporary or moved-from handle is accepted.
+- `attribute_type`, `object_class_description` and `dit_content_rule` have new members between the old ones: positional initialization needs updating.
 
 ### Added
 
@@ -14,6 +21,12 @@ package matches only the same minor version (`find_package(jhetz_ldap 0.4)`,
 
 ### Fixed
 
+- Destroying a `search_stream` or a repository's `record_stream` while `next()` waited, or before its task ran, used the freed state. A pending `next()` now fails with `canceled`.
+- Two referral chases sharing one stock connector could destroy the connection the other was searching on, or race on its pool from separate threads.
+- `chase_search` on an empty or moved-from connection fails with `not_connected` instead of crashing.
+- `who_am_i`, `password_modify`, `change_password`, `reset_password`, and `load_schema` over a connection no longer refer to the caller's object from their task, which dangled if the object went away before the task ran.
+- The bytes a short password leaves behind when its string is moved from are wiped too (simple bind, session setup, SCRAM, NTLM, GSSAPI, `sync`).
+- The client's pruning of closed connections no longer allocates, which could end the process when memory ran out.
 - What a server sends right before it resets the connection (a Notice of Disconnection, a TLS alert) is read before the reset is reported; an operation waiting for its response could fail with `connection_reset` and lose it (fixed in cppalliance/corosio#478).
 
 ### Changed
